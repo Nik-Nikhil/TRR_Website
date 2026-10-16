@@ -300,23 +300,25 @@ function LiquipediaStyleGroup({
                   </td>
 
                   {/* Team */}
-                  <td className="liqui-td" style={{ padding: "6px 8px" }}>
-                    <div className="flex items-center gap-1.5">
+                  <td className="liqui-td" style={{ padding: "6px 8px", whiteSpace: "nowrap", overflow: "hidden" }}>
+                    <div className="flex items-center gap-1.5" style={{ minWidth: 0, flexWrap: "nowrap" }}>
                       <div 
                         className="w-2 h-2 rounded-full flex-shrink-0"
                         style={{ background: team.color, boxShadow: `0 0 6px ${team.color}` }}
                       />
-                      <span className="text-[11px] font-bold" style={{ color: "#f0ede6" }}>
+                      <span className="text-[10px] font-bold" style={{ color: "#f0ede6", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flex: 1 }}>
                         {team.captain}
                       </span>
                       {qualified && (
                         <div 
-                          className="ml-1 px-1.5 py-0.5 rounded font-black text-[8px] flex-shrink-0"
+                          className="px-1.5 py-0.5 rounded font-black text-[8px] flex-shrink-0"
                           style={{
                             background: `${rankColor}33`,
                             color: rankColor,
                             border: `1px solid ${rankColor}66`,
-                            boxShadow: `0 0 6px ${rankColor}44`
+                            boxShadow: `0 0 6px ${rankColor}44`,
+                            whiteSpace: "nowrap",
+                            lineHeight: 1.2,
                           }}
                           title={rank === 1 ? "Qualified to Semi-Finals" : "Qualified to Quarter-Finals"}
                         >

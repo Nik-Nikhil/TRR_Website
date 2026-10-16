@@ -6,18 +6,22 @@ import BracketS1 from "./Playoff/Bracket_s1"
 import BracketS2 from "./Playoff/Bracket_s2"
 import BracketS3 from "./Playoff/Bracket_s3"
 import BracketS4 from "./Playoff/Bracket_s4"
+import BracketS5 from "./Playoff/Bracket_s5"
 import InteractiveBracket from "../components/bracket/InteractiveBracket"
 
 import type { BracketData } from "./Playoff/Bracket_s1"
 import type { Season2Data } from "./Playoff/Bracket_s2"
 import type { BracketData3 } from "./Playoff/Bracket_s3"
 import type { BracketData4 } from "./Playoff/Bracket_s4"
+import type { BracketData5 } from "./Playoff/Bracket_s5"
 
 import season1 from "../data/Playoff/Season1.json"
 import season2 from "../data/Playoff/Season2.json"
 import season3 from "../data/Playoff/Season3.json"
 import season4 from "../data/Playoff/Season4.json"
-import season5 from "../data/Playoff/Season5.json"
+import season5Raw from "../data/Playoff/Season5.json"
+
+const season5 = season5Raw as unknown as BracketData5
 
 /* ---------------- Types ---------------- */
 
@@ -28,13 +32,14 @@ type SeasonBracketData =
   | Season2Data
   | BracketData3
   | BracketData4
+  | BracketData5
 
 type BracketComponentMap = {
   1: React.ComponentType<{ data: BracketData }>
   2: React.ComponentType<{ data: Season2Data }>
   3: React.ComponentType<{ data: BracketData3 }>
   4: React.ComponentType<{ data: BracketData4 }>
-  5: React.ComponentType<{ data: BracketData }>
+  5: React.ComponentType<{ data: BracketData5 }>
 }
 
 /* ---------------- Maps ---------------- */
@@ -44,7 +49,7 @@ const BRACKETS_BY_SEASON: Record<SeasonNumber, SeasonBracketData> = {
   2: season2 as Season2Data,
   3: season3 as BracketData3,
   4: season4 as BracketData4,
-  5: season5 as unknown as BracketData,
+  5: season5,
 }
 
 const BRACKET_COMPONENT_BY_SEASON: BracketComponentMap = {
@@ -52,7 +57,7 @@ const BRACKET_COMPONENT_BY_SEASON: BracketComponentMap = {
   2: BracketS2,
   3: BracketS3,
   4: BracketS4,
-  5: BracketS1,
+  5: BracketS5,
 }
 
 /* ---------------- Component ---------------- */

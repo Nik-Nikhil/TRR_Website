@@ -1,138 +1,134 @@
 {
+  "season": 5,
+  "type": "double_elimination",
   "teams": [
-    { "id": "bull-s5", "name": "Bull", "color": "#C00000" },
-    { "id": "shadow-s5", "name": "Shadow", "color": "#F4CCCC" },
-    { "id": "sexy-s5", "name": "Sexy", "color": "#E06666" },
-    { "id": "drnemesis-s5", "name": "Dr_Nemesis_X", "color": "#A4C2F4" },
-    { "id": "helm-s5", "name": "Helm", "color": "#F1C232" },
-    { "id": "sasuke-s5", "name": "Sasuke", "color": "#B4A7D6" },
-    { "id": "ezlng-s5", "name": "LightNing Goku", "color": "#6FA8DC" },
-    { "id": "smurfpandas-s5", "name": "KungFuPanda", "color": "#6AA84F" },
-    { "id": "shirley-s5", "name": "Shirleythomas", "color": "#93C47D" },
-    { "id": "gokushery-s5", "name": "Goku-Shery", "color": "#C27BA0" },
-    { "id": "sai-s5", "name": "Sai", "color": "#F6B26B" },
-    { "id": "razer-s5", "name": "Razer", "color": "#DBA900" },
-    { "id": "roronoa-s5", "name": "Roronoa Zoro", "color": "#93C47D" },
-    { "id": "s1mple0-s5", "name": "S1mple0", "color": "#F4CCCC" },
-    { "id": "midas-s5", "name": "Midas", "color": "#FFD966" },
-    { "id": "flux-s5", "name": "FluX-", "color": "#FFE599" }
+    { "id": "Shirleythomas",  "name": "Shirleythomas",  "color": "#93C47D" },
+    { "id": "Midas",          "name": "Midas",          "color": "#FFD966" },
+    { "id": "Dr_Nemesis_X",   "name": "Dr_Nemesis_X",   "color": "#A4C2F4" },
+    { "id": "Goku-Shery",     "name": "Goku-Shery",     "color": "#C27BA0" },
+    { "id": "S1mple0",        "name": "S1mple0",        "color": "#F4CCCC" },
+    { "id": "Helm",           "name": "Helm",           "color": "#F1C232" },
+    { "id": "Sai",            "name": "Sai",            "color": "#F6B26B" },
+    { "id": "LightNing Goku", "name": "LightNing Goku", "color": "#6FA8DC" },
+    { "id": "Bull",           "name": "Bull",           "color": "#C00000" },
+    { "id": "Sexy",           "name": "Sexy",           "color": "#E06666" },
+    { "id": "shadow",         "name": "shadow",         "color": "#9FC5E8" },
+    { "id": "KungFuPanda",    "name": "KungFuPanda",    "color": "#6AA84F" },
+    { "id": "Sasuke",         "name": "Sasuke",         "color": "#B4A7D6" },
+    { "id": "Razer",          "name": "Razer",          "color": "#DBA900" },
+    { "id": "Flux-",          "name": "Flux-",          "color": "#FFE599" },
+    { "id": "Roronoa Zoro",   "name": "Roronoa Zoro",   "color": "#93C47D" }
   ],
-
-  "upperBracket": {
+  "upper": {
     "rounds": [
       {
         "id": "UB_R1",
         "label": "Round 1",
+        "bestOf": 1,
         "matches": [
-          { "id": "UB_R1_M1", "teams": ["shirley-s5", "sexy-s5"], "winner": "sexy-s5" },
-          { "id": "UB_R1_M2", "teams": ["drnemesis-s5", "gokushery-s5"], "winner": "shadow-s5" },
-          { "id": "UB_R1_M3", "teams": ["s1mple0-s5", "helm-s5"], "winner": "helm-s5" },
-          { "id": "UB_R1_M4", "teams": ["sai-s5", "ezlng-s5"], "winner": "ezlng-s5" }
+          { "id": "UB_R1_M1", "teams": ["Shirleythomas", "Midas"],        "winner": "Midas" },
+          { "id": "UB_R1_M2", "teams": ["Dr_Nemesis_X",  "Goku-Shery"],   "winner": "Dr_Nemesis_X" },
+          { "id": "UB_R1_M3", "teams": ["S1mple0",       "Helm"],         "winner": "Helm" },
+          { "id": "UB_R1_M4", "teams": ["Sai",           "LightNing Goku"], "winner": "LightNing Goku" }
         ]
       },
       {
         "id": "UB_R2",
         "label": "Round 2",
+        "bestOf": 1,
         "matches": [
-          {
-            "id": "UB_R2_M1",
-            "from": ["UB_R1_M1", "UB_R1_M2"],
-            "teams": ["sexy-s5", "shadow-s5"],
-            "winner": "bull-s5"
-          },
-          {
-            "id": "UB_R2_M2",
-            "from": ["UB_R1_M3", "UB_R1_M4"],
-            "teams": ["helm-s5", "ezlng-s5"],
-            "winner": "helm-s5"
-          }
+          { "id": "UB_R2_M1", "teams": ["Bull",       "Sexy"],            "winner": "Bull" },
+          { "id": "UB_R2_M2", "teams": ["shadow",     "Dr_Nemesis_X"],    "winner": "shadow" },
+          { "id": "UB_R2_M3", "teams": ["KungFuPanda","Helm"],            "winner": "Helm",       "dqTeamId": "KungFuPanda", "note": "Team KungFuPanda was disqualified for smurfing. Helm advances." },
+          { "id": "UB_R2_M4", "teams": ["Sasuke",     "LightNing Goku"], "winner": "Sasuke" }
         ]
       },
       {
         "id": "UB_R3",
-        "label": "Round 3",
+        "label": "Quarterfinals",
+        "bestOf": 1,
         "matches": [
-          {
-            "id": "UB_R3_M1",
-            "from": ["UB_R2_M1", "UB_R2_M2"],
-            "teams": ["bull-s5", "shadow-s5"],
-            "winner": "bull-s5"
-          }
+          { "id": "UB_R3_M1", "teams": ["Bull",  "shadow"], "winner": "Bull" },
+          { "id": "UB_R3_M2", "teams": ["Helm",  "Sasuke"], "winner": "Sasuke" }
         ]
       },
       {
-        "id": "UB_WINNER",
-        "label": "Upper Bracket Winner",
+        "id": "UB_FINAL",
+        "label": "Upper Bracket Final",
+        "bestOf": 3,
         "matches": [
-          {
-            "id": "UB_WINNER_M1",
-            "from": ["UB_R3_M1"],
-            "teams": ["bull-s5"],
-            "winner": "bull-s5"
-          }
+          { "id": "UB_FINAL_M1", "teams": ["Bull", "Sasuke"], "winner": "Bull", "dqTeamId": "Sasuke", "note": "Team Sasuke was disqualified for smurfing. Bull advances to Grand Final." }
         ]
       }
     ]
   },
-
-  "lowerBracket": {
+  "lower": {
     "rounds": [
       {
         "id": "LB_R1",
-        "label": "Round 1",
+        "label": "Round 2",
+        "bestOf": 1,
         "matches": [
-          { "id": "LB_R1_M1", "teams": ["shirley-s5", "razer-s5"], "winner": "razer-s5" },
-          { "id": "LB_R1_M2", "teams": ["gokushery-s5", "roronoa-s5"], "winner": "gokushery-s5" },
-          { "id": "LB_R1_M3", "teams": ["s1mple0-s5", "midas-s5"], "winner": "s1mple0-s5" },
-          { "id": "LB_R1_M4", "teams": ["sai-s5", "flux-s5"], "winner": "sai-s5" }
+          { "id": "LB_R1_M1", "teams": ["Shirleythomas", "Razer"],       "winner": "Razer" },
+          { "id": "LB_R1_M2", "teams": ["Goku-Shery",    "Roronoa Zoro"],"winner": "Goku-Shery" },
+          { "id": "LB_R1_M3", "teams": ["S1mple0",       "Sexy"],        "winner": "S1mple0" },
+          { "id": "LB_R1_M4", "teams": ["Sai",           "Flux-"],       "winner": "Sai" }
         ]
       },
       {
         "id": "LB_R2",
-        "label": "Round 2",
+        "label": "Round 3",
+        "bestOf": 1,
         "matches": [
-          { "id": "LB_R2_M1", "from": ["LB_R1_M1"], "teams": ["razer-s5", "ezlng-s5"], "winner": "razer-s5" },
-          { "id": "LB_R2_M2", "from": ["LB_R1_M2"], "teams": ["gokushery-s5", "smurfpandas-s5"], "winner": "gokushery-s5" },
-          { "id": "LB_R2_M3", "from": ["LB_R1_M3"], "teams": ["s1mple0-s5", "drnemesis-s5"], "winner": "drnemesis-s5" },
-          { "id": "LB_R2_M4", "from": ["LB_R1_M4"], "teams": ["sai-s5", "sexy-s5"], "winner": "sai-s5" }
+          { "id": "LB_R2_M1", "teams": ["LightNing Goku", "Razer"],      "winner": "Razer" },
+          { "id": "LB_R2_M2", "teams": ["KungFuPanda",    "Goku-Shery"], "winner": "Goku-Shery", "dqTeamId": "KungFuPanda", "note": "KungFuPanda was disqualified for smurfing in UB Round 2. Goku-Shery advances." },
+          { "id": "LB_R2_M3", "teams": ["Dr_Nemesis_X",   "S1mple0"],    "winner": "Dr_Nemesis_X" },
+          { "id": "LB_R2_M4", "teams": ["Sexy",           "Sai"],        "winner": "Sai" }
         ]
       },
       {
         "id": "LB_R3",
-        "label": "Round 3",
+        "label": "Round 4",
+        "bestOf": 1,
         "matches": [
-          {
-            "id": "LB_R3_M1",
-            "from": ["LB_R2_M1", "LB_R2_M2"],
-            "teams": ["razer-s5", "gokushery-s5"],
-            "winner": "razer-s5"
-          },
-          {
-            "id": "LB_R3_M2",
-            "from": ["LB_R2_M3", "LB_R2_M4"],
-            "teams": ["drnemesis-s5", "sai-s5"],
-            "winner": "sai-s5"
-          }
+          { "id": "LB_R3_M1", "teams": ["Razer",       "Goku-Shery"],   "winner": "Goku-Shery" },
+          { "id": "LB_R3_M2", "teams": ["Dr_Nemesis_X","Sai"],          "winner": "Sai" }
         ]
       },
       {
-        "id": "LB_WINNER",
-        "label": "Lower Bracket Winner",
+        "id": "LB_R4",
+        "label": "Round 5",
+        "bestOf": 1,
         "matches": [
-          {
-            "id": "LB_WINNER_M1",
-            "from": ["LB_R3_M1", "LB_R3_M2"],
-            "teams": ["shadow-s5"],
-            "winner": "shadow-s5"
-          }
+          { "id": "LB_R4_M1", "teams": ["shadow",  "Goku-Shery"], "winner": "shadow" },
+          { "id": "LB_R4_M2", "teams": ["Helm",    "Sai"],        "winner": "Sai" }
+        ]
+      },
+      {
+        "id": "LB_R5",
+        "label": "Round 6",
+        "bestOf": 1,
+        "matches": [
+          { "id": "LB_R5_M1", "teams": ["shadow", "Sai"], "winner": "shadow" }
+        ]
+      },
+      {
+        "id": "LB_FINAL",
+        "label": "Lower Bracket Final",
+        "bestOf": 3,
+        "matches": [
+          { "id": "LB_FINAL_M1", "teams": ["shadow", "Bull"], "winner": "shadow", "note": "LB Final (BO3) was merged with the Grand Final into a single BO5 series. The first 3 games played here counted as the LB Final portion." }
         ]
       }
     ]
   },
-
   "grandFinal": {
-    "id": "GF_M1",
-    "teams": ["bull-s5", "shadow-s5"],
-    "winner": "bull-s5"
+    "id": "GF",
+    "label": "Grand Final",
+    "bestOf": 5,
+    "note": "The LB Final (BO3) and Grand Final were combined into a single BO5 series. shadow won the LB Final portion (first 3 games) and Bull came back to win the overall series 3–2.",
+    "teams": ["Bull", "shadow"],
+    "winner": "Bull",
+    "games": []
   }
 }

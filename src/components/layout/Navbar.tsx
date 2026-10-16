@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useState, useRef, useEffect } from "react";
-import { Menu, LogIn, User, Shield, ChevronDown, UserCircle } from "lucide-react";
+import { Menu, LogIn, User, Shield, ChevronDown, UserCircle, Compass } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { useAppDispatch, useAppSelector } from "../../store/hook";
 import { checkAuthStatus, logoutUser, getDisplayName, getUserRole, type PlayerUser, type CurrentUser } from "../../store/authSlice";
@@ -360,9 +360,13 @@ function MoreDropdown({ pathname }: { pathname: string }) {
           isActive ? "text-white" : "text-zinc-400 hover:text-white hover:bg-white/5"
         }`}
       >
-        Explore
+        {isActive && <ActiveHighlight />}
+        <Compass className="w-3.5 h-3.5 md:w-4 md:h-4 lg:w-[18px] lg:h-[18px]" />
+        <span className="relative whitespace-nowrap">
+          Explore
+          <span className={`pointer-events-none absolute left-0 right-0 -bottom-1 lg:-bottom-1.5 block h-0.5 rounded-full origin-left transition-all duration-300 bg-linear-to-r from-zinc-300 to-zinc-400 ${isActive ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"}`} />
+        </span>
         <ChevronDown className={`w-3 h-3 transition-transform ${open ? "rotate-180" : ""}`} />
-        {isActive && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-4 h-0.5 bg-white rounded-full" />}
       </button>
 
       <AnimatePresence>

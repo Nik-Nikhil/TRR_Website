@@ -317,7 +317,7 @@ function LiquipediaStyleGroup({
 
                   {/* Team */}
                   <td className="liqui-td" style={{ padding: "6px 8px", whiteSpace: "nowrap", overflow: "hidden" }}>
-                    <div className="flex items-center gap-1.5" style={{ minWidth: 0 }}>
+                    <div className="flex items-center gap-1.5" style={{ minWidth: 0, flexWrap: "nowrap" }}>
                       <div 
                         className="w-2 h-2 rounded-full flex-shrink-0"
                         style={{ background: team.color, boxShadow: `0 0 6px ${team.color}` }}
@@ -331,6 +331,7 @@ function LiquipediaStyleGroup({
                           overflow: "hidden",
                           textOverflow: "ellipsis",
                           minWidth: 0,
+                          flex: 1,
                         }}
                         title={team.captain}
                       >
@@ -338,14 +339,16 @@ function LiquipediaStyleGroup({
                       </span>
                       {qualified && (
                         <div 
-                          className="ml-1 px-1.5 py-0.5 rounded font-black text-[8px] flex-shrink-0"
+                          className="px-1.5 py-0.5 rounded font-black text-[8px] flex-shrink-0"
                           style={{
                             background: `${rankColor}33`,
                             color: rankColor,
                             border: `1px solid ${rankColor}66`,
-                            boxShadow: `0 0 6px ${rankColor}44`
+                            boxShadow: `0 0 6px ${rankColor}44`,
+                            whiteSpace: "nowrap",
+                            lineHeight: 1.2,
                           }}
-                          title={rank <= 2 ? "Qualified to Upper Bracket" : rank === 3 ? "Qualified to Lower Bracket" : "Qualified to Lower Bracket"}
+                          title={rank <= 2 ? "Qualified to Upper Bracket" : "Qualified to Lower Bracket"}
                         >
                           Q
                         </div>

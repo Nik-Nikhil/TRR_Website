@@ -190,9 +190,9 @@
         "pts": 6
       },
       {
-        "captain": "killua",
+        "captain": "Killua",
         "color": "#FFE599",
-        "team": "killua",
+        "team": "Killua",
         "wdl": "1-2-3",
         "pts": 5
       },
@@ -707,27 +707,51 @@
           "games": [
             {
               "game": 1,
-              "duration": "50:59",
-              "winner": "MERE LUND SE",
-              "radiant": "Temp",
-              "dire": "MERE LUND SE",
-              "radiantScore": 43,
-              "direScore": 42,
+              "duration": "34:07",
+              "winner": "✪KungFuPanda",
+              "radiant": "✪KungFuPanda",
+              "dire": "Dr_Nemesis_X",
+              "radiantScore": 39,
+              "direScore": 21,
               "radiantHeroes": [
-                "Lifestealer",
-                "Mars",
-                "Rubick",
-                "Sniper",
-                "Lion"
+                "Windranger",
+                "Shadow Shaman",
+                "Jakiro",
+                "Sand King",
+                "Juggernaut"
               ],
               "direHeroes": [
-                "Axe",
-                "Gyrocopter",
-                "Outworld Destroyer",
-                "Snapfire",
-                "Spectre"
+                "Lion",
+                "Lifestealer",
+                "Earthshaker",
+                "Underlord",
+                "Clockwerk"
               ],
-              "dotabuffUrl": "https://www.dotabuff.com/matches/8538002406"
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8537973809"
+            },
+            {
+              "game": 2,
+              "duration": "43:25",
+              "winner": "✪KungFuPanda",
+              "radiant": "✪KungFuPanda",
+              "dire": "Dr_Nemesis_X",
+              "radiantScore": 52,
+              "direScore": 48,
+              "radiantHeroes": [
+                "Kunkka",
+                "Lion",
+                "Witch Doctor",
+                "Dawnbreaker",
+                "Monkey King"
+              ],
+              "direHeroes": [
+                "Pudge",
+                "Lich",
+                "Shadow Shaman",
+                "Shadow Fiend",
+                "Clinkz"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8538483792"
             }
           ]
         }
@@ -800,7 +824,56 @@
           "team1": "Midas",
           "result": "2-0",
           "team2": "Shikamaru",
-          "games": []
+          "games": [
+            {
+              "game": 1,
+              "duration": "38:48",
+              "winner": "Midas",
+              "radiant": "Shikamaru",
+              "dire": "Midas",
+              "radiantScore": 12,
+              "direScore": 50,
+              "radiantHeroes": [
+                "Shadow Shaman",
+                "Void Spirit",
+                "Rubick",
+                "Pudge",
+                "Lifestealer"
+              ],
+              "direHeroes": [
+                "Night Stalker",
+                "Lion",
+                "Skywrath Mage",
+                "Abaddon",
+                "Dawnbreaker"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8538426105"
+            },
+            {
+              "game": 2,
+              "duration": "37:17",
+              "winner": "Midas",
+              "radiant": "Midas",
+              "dire": "Shikamaru",
+              "radiantScore": 56,
+              "direScore": 19,
+              "radiantHeroes": [
+                "Ursa",
+                "Nature's Prophet",
+                "Invoker",
+                "Pudge",
+                "Shadow Shaman"
+              ],
+              "direHeroes": [
+                "Kunkka",
+                "Timbersaw",
+                "Oracle",
+                "Silencer",
+                "Luna"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8538556412"
+            }
+          ]
         }
       ],
       "series5": [
@@ -808,7 +881,56 @@
           "team1": "Dr_Nemesis_X",
           "result": "1-1",
           "team2": "Midas",
-          "games": []
+          "games": [
+            {
+              "game": 1,
+              "duration": "40:05",
+              "winner": "Midas",
+              "radiant": "Dr_Nemesis_X",
+              "dire": "Midas",
+              "radiantScore": 33,
+              "direScore": 46,
+              "radiantHeroes": [
+                "Mars",
+                "Witch Doctor",
+                "Beastmaster",
+                "Disruptor",
+                "Abaddon"
+              ],
+              "direHeroes": [
+                "Tidehunter",
+                "Skywrath Mage",
+                "Invoker",
+                "Pudge",
+                "Shadow Shaman"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8539470394"
+            },
+            {
+              "game": 2,
+              "duration": "40:41",
+              "winner": "Dr_Nemesis_X",
+              "radiant": "Midas",
+              "dire": "Dr_Nemesis_X",
+              "radiantScore": 18,
+              "direScore": 39,
+              "radiantHeroes": [
+                "Earthshaker",
+                "Shadow Shaman",
+                "Medusa",
+                "Razor",
+                "Vengeful Spirit"
+              ],
+              "direHeroes": [
+                "Slardar",
+                "Jakiro",
+                "Lifestealer",
+                "Leshrac",
+                "Treant Protector"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8539542535"
+            }
+          ]
         },
         {
           "team1": "Fyt",
@@ -915,6 +1037,30 @@
                 "Leshrac"
               ],
               "dotabuffUrl": "https://www.dotabuff.com/matches/8540027147"
+            },
+            {
+              "game": 2,
+              "duration": "37:10",
+              "winner": "Dr_Nemesis_X",
+              "radiant": "N1KHIL",
+              "dire": "Dr_Nemesis_X",
+              "radiantScore": 25,
+              "direScore": 36,
+              "radiantHeroes": [
+                "Nyx Assassin",
+                "Riki",
+                "Ogre Magi",
+                "Night Stalker",
+                "Luna"
+              ],
+              "direHeroes": [
+                "Queen of Pain",
+                "Dawnbreaker",
+                "Terrorblade",
+                "Clockwerk",
+                "Witch Doctor"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8540136871"
             }
           ]
         }
@@ -924,13 +1070,63 @@
           "team1": "Shikamaru",
           "result": "0-2",
           "team2": "✪KungFuPanda",
-          "games": []
+          "games": [
+            {
+              "game": 1,
+              "duration": "26:14",
+              "winner": "✪KungFuPanda",
+              "radiant": "Shikamaru",
+              "dire": "✪KungFuPanda",
+              "radiantScore": 14,
+              "direScore": 45,
+              "radiantHeroes": [
+                "Axe",
+                "Phoenix",
+                "Dragon Knight",
+                "Shadow Demon",
+                "Vengeful Spirit"
+              ],
+              "direHeroes": [
+                "Snapfire",
+                "Jakiro",
+                "Pudge",
+                "Legion Commander",
+                "Lifestealer"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8540125962"
+            }
+          ]
         },
         {
           "team1": "Midas",
           "result": "1-1",
           "team2": "Fyt",
-          "games": []
+          "games": [
+            {
+              "game": 1,
+              "duration": "44:00",
+              "winner": "Fyt",
+              "radiant": "Fyt",
+              "dire": "Midas",
+              "radiantScore": 45,
+              "direScore": 25,
+              "radiantHeroes": [
+                "Oracle",
+                "Drow Ranger",
+                "Slardar",
+                "Lion",
+                "Dragon Knight"
+              ],
+              "direHeroes": [
+                "Puck",
+                "Invoker",
+                "Dark Willow",
+                "Nature's Prophet",
+                "Mars"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8540168074"
+            }
+          ]
         }
       ],
       "series9": [
@@ -1007,7 +1203,32 @@
           "team1": "Midas",
           "result": "0-2",
           "team2": "✪KungFuPanda",
-          "games": []
+          "games": [
+            {
+              "game": 1,
+              "duration": "21:26",
+              "winner": "✪KungFuPanda",
+              "radiant": "✪KungFuPanda",
+              "dire": "Midas",
+              "radiantScore": 34,
+              "direScore": 6,
+              "radiantHeroes": [
+                "Disruptor",
+                "Pudge",
+                "Dragon Knight",
+                "Legion Commander",
+                "Terrorblade"
+              ],
+              "direHeroes": [
+                "Invoker",
+                "Shadow Shaman",
+                "Slardar",
+                "Underlord",
+                "Ancient Apparition"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8548403042"
+            }
+          ]
         }
       ],
       "series11": [
@@ -1063,7 +1284,7 @@
         {
           "team1": "Goku-Shery",
           "result": "2-0",
-          "team2": "killua",
+          "team2": "Killua",
           "games": []
         },
         {
@@ -1091,8 +1312,57 @@
         {
           "team1": "Banner",
           "result": "0-2",
-          "team2": "killua",
-          "games": []
+          "team2": "Killua",
+          "games": [
+            {
+              "game": 1,
+              "duration": "1:00:54",
+              "winner": "Killua",
+              "radiant": "Killua",
+              "dire": "Banner",
+              "radiantScore": 48,
+              "direScore": 37,
+              "radiantHeroes": [
+                "Centaur Warrunner",
+                "Vengeful Spirit",
+                "Razor",
+                "Lifestealer",
+                "Skywrath Mage"
+              ],
+              "direHeroes": [
+                "Tusk",
+                "Disruptor",
+                "Windranger",
+                "Ursa",
+                "Dragon Knight"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8538435688"
+            },
+            {
+              "game": 2,
+              "duration": "77:13",
+              "winner": "Killua",
+              "radiant": "Killua",
+              "dire": "Banner",
+              "radiantScore": 51,
+              "direScore": 43,
+              "radiantHeroes": [
+                "Lich",
+                "Ember Spirit",
+                "Juggernaut",
+                "Vengeful Spirit",
+                "Timbersaw"
+              ],
+              "direHeroes": [
+                "Outworld Destroyer",
+                "Viper",
+                "Earthshaker",
+                "Queen of Pain",
+                "Undying"
+              ],
+              "dotabuffUrl": "https://www.dotabuff.com/matches/8538608707"
+            }
+          ]
         },
         {
           "team1": "Sasuke",
@@ -1159,7 +1429,7 @@
         {
           "team1": "Shirleythomas",
           "result": "1-1",
-          "team2": "killua",
+          "team2": "Killua",
           "games": []
         }
       ],
@@ -1167,13 +1437,13 @@
         {
           "team1": "Future",
           "result": "1-1",
-          "team2": "killua",
+          "team2": "Killua",
           "games": []
         }
       ],
       "series10": [
         {
-          "team1": "killua",
+          "team1": "Killua",
           "result": "0-2",
           "team2": "FluX-",
           "games": []
@@ -1195,7 +1465,7 @@
         {
           "team1": "Sasuke",
           "result": "2-0",
-          "team2": "killua",
+          "team2": "Killua",
           "games": []
         }
       ]
