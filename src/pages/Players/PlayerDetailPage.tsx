@@ -522,8 +522,8 @@ export default function PlayerDetailPage() {
   const ghostPill = `${pill} bg-black/45 border border-white/20 text-white hover:border-amber-300 hover:text-amber-200`;
   const field = "w-full bg-black/40 border border-white/20 rounded-lg px-2.5 py-1.5 text-white text-sm focus:outline-none focus:border-amber-300";
   const roleIcon = (label: string) => {
-    const role = DOTA_ROLES.find(r => r.name === label) || player.roles?.find(r => r.label === label);
-    return role && "iconSrc" in role ? role.iconSrc : undefined;
+    return DOTA_ROLES.find(role => role.name === label)?.iconSrc ||
+      player.roles?.find(role => role.label === label)?.iconSrc;
   };
 
   return (

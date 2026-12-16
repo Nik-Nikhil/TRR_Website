@@ -1,6 +1,48 @@
 // Map database player fields (snake_case) to frontend Player interface (camelCase)
 import type { Player as FrontendPlayer } from '../data/players';
 import type { Player as DatabasePlayer } from '../services/supabaseService';
+import { DOTA_ROLES } from './constants';
+
+function normalizeRoles(roles: unknown): FrontendPlayer['roles'] {
+  if (!Array.isArray(roles)) return [];
+
+  return roles.flatMap((role): FrontendPlayer['roles'] => {
+    if (typeof role === 'string') {
+      const label = role.trim();
+      if (!label) return [];
+      const normalizedLabel = label.toLowerCase();
+      const knownRole = DOTA_ROLES.find(candidate =>
+        candidate.name.toLowerCase() === normalizedLabel ||
+        candidate.id === normalizedLabel ||
+        (normalizedLabel === 'offlaner' && candidate.id === 'offlane')
+      );
+      return [{ label, iconSrc: knownRole?.iconSrc ?? '' }];
+    }
+
+    if (typeof role !== 'object' || role === null) return [];
+
+    const roleData = role as { label?: unknown; name?: unknown; iconSrc?: unknown };
+    const label = typeof roleData.label === 'string'
+      ? roleData.label.trim()
+      : typeof roleData.name === 'string'
+        ? roleData.name.trim()
+        : '';
+    if (!label) return [];
+
+    const normalizedLabel = label.toLowerCase();
+    const knownRole = DOTA_ROLES.find(candidate =>
+      candidate.name.toLowerCase() === normalizedLabel ||
+      candidate.id === normalizedLabel ||
+      (normalizedLabel === 'offlaner' && candidate.id === 'offlane')
+    );
+    return [{
+      label,
+      iconSrc: typeof roleData.iconSrc === 'string' && roleData.iconSrc
+        ? roleData.iconSrc
+        : knownRole?.iconSrc ?? '',
+    }];
+  });
+}
 
 export function mapDatabasePlayerToFrontend(dbPlayer: DatabasePlayer): FrontendPlayer {
   return {
@@ -25,7 +67,7 @@ export function mapDatabasePlayerToFrontend(dbPlayer: DatabasePlayer): FrontendP
     pingRange: dbPlayer.ping_range,
     
     // Arrays (JSONB fields)
-    roles: dbPlayer.roles || [],
+    roles: normalizeRoles(dbPlayer.roles),
     favoriteHeroes: dbPlayer.favorite_heroes || [],
     seasonBadges: dbPlayer.season_badges || [],
     

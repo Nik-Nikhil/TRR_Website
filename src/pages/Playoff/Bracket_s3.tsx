@@ -1,9 +1,8 @@
-// Bracket_s3.tsx — Season 3 double-elimination bracket, S1-style UI
-import { useMemo, useRef, useLayoutEffect, useState, useCallback, useEffect } from "react"
+// Bracket_s3.tsx — Season 3 double-elimination bracket
+// Layout is calculated from the available space, so text is never scaled down.
+// If the screen is too small, the bracket scrolls instead of shrinking.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom"
-import { motion, AnimatePresence } from "framer-motion"
-import useBracketFit from "../../components/bracket/useBracketFit"
-import BRACKET_THEME from "../../components/bracket/theme"
 
 /* ===================== TYPES ===================== */
 type Team = { id: string; name: string; color: string }
@@ -32,1004 +31,384 @@ export type BracketData3 = {
   grandFinal: Match
 }
 
-/* ===================== LAYOUT CONSTANTS ===================== */
-const GOLD      = "#f5c542"
-// Smaller card/stack so 16-team bracket fits in one page.
-// Formula: S1 has 4 R1 matches (STACK=84 → total UB height ~420px).
-// S3 has 8 R1 matches so we halve STACK to keep the same total height.
-const CARD_W    = 240
-const CARD_H    = 68
-const COL_GAP   = 44
-const STACK     = CARD_H + 14
-const LABEL_H   = 18
-const SILVER    = "#5a6880"
+type View = "full" | "upper" | "lower"
+type Box = { match: Match; x: number; y: number; w: number; h: number; final?: boolean }
+type Line = { key: string; d: string; teamId?: string; gold?: boolean }
 
-/* ===================== HELPERS ===================== */
-const teamById = (teams: Team[] | undefined, id?: string | null) =>
-  teams?.find(t => t.id === id) ?? null
+/* ===================== LAYOUT ===================== */
+const PAD = 16
+const HEAD = 52          // section title + round labels
+const SECTION_GAP = 14
+const MIN_CARD_W = 200
+const MAX_CARD_W = 290
+const MIN_ROW = 50       // smallest height per match, keeps text at 14px+
+const MAX_ROW = 82
 
-// Compound key used to register/position an individual team-row inside a
-// match card (as opposed to the card as a whole). This lets connector
-// lines originate from the actual top/bottom slot instead of the card's
-// vertical center.
-const slotKey = (matchId: string, slotIndex: number) => `${matchId}::slot::${slotIndex}`
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+const elbow = (a: Box, b: Box, midX: number) =>
+  `M ${a.x + a.w} ${a.y + a.h / 2} H ${midX} V ${b.y + b.h / 2} H ${b.x}`
 
-function getMatchY(
-  roundIndex: number,
-  matchIndex: number,
-  rounds: Round[],
-  cache: Map<string, number>,
-  flatRoundIndices?: Set<number>,  // rounds fed via spine — space proportionally, ignore parents
-  rowStack: number = STACK         // vertical spacing per row — overridable so LB can be scaled independently
-): number {
-  const match = rounds[roundIndex].matches[matchIndex]
-  const maxMatches = Math.max(...rounds.map(r => r.matches.length))
-  if ((match.teams?.length ?? 0) <= 1) {
-    const y = ((maxMatches - 1) * rowStack) / 2
-    cache.set(match.id, y); return y
-  }
-  if (roundIndex === 0) {
-    const y = matchIndex * rowStack; cache.set(match.id, y); return y
-  }
-  if (flatRoundIndices?.has(roundIndex)) {
-    // Spine-fed rounds don't have fixed structural parents (pairing is by
-    // completion order, per the seeding note), so we can't average real
-    // parent positions. Instead, space this round's N matches evenly
-    // across the same total height Round 1 occupies — each match centered
-    // within its share of that height — which produces the classic
-    // tapering 8→4→2→1 bracket funnel rather than a flat top-packed stack.
-    const matchCount = rounds[roundIndex].matches.length
-    const y = ((matchIndex + 0.5) * (maxMatches / matchCount) - 0.5) * rowStack
-    cache.set(match.id, y); return y
-  }
-  if (!match.from?.length) {
-    const y = matchIndex * rowStack; cache.set(match.id, y); return y
-  }
-  const prevRounds = rounds.slice(0, roundIndex)
-  const parents = match.from
-    .map(pid => prevRounds.flatMap(r => r.matches).find(m => m.id === pid))
-    .filter(Boolean) as Match[]
-  const parentYs = parents.map(p => {
-    if (cache.has(p.id)) return cache.get(p.id)!
-    const rIdx = prevRounds.findIndex(r => r.matches.some(m => m.id === p.id))
-    const mIdx = prevRounds[rIdx].matches.findIndex(m => m.id === p.id)
-    return getMatchY(rIdx, mIdx, rounds, cache, flatRoundIndices, rowStack)
-  })
-  const y = parentYs.length === 1 ? parentYs[0] : (parentYs[0] + parentYs[1]) / 2
-  cache.set(match.id, y); return y
-}
+function buildLayout(data: BracketData3, view: View, width: number, height: number) {
+  const ub = data.upper.rounds
+  const lb = data.lower.rounds
+  const showUb = view !== "lower"
+  const showLb = view !== "upper"
+  const full = view === "full"
+  const L = lb.length
+  const U = ub.length
 
-/* ===================== POSITION REGISTRY ===================== */
-type Pos = { x: number; y: number; lx: number }
+  // In the full view, the last two upper rounds line up with the later lower rounds.
+  const ubCol = (ri: number) => (!full ? ri : ri <= U - 3 ? ri : ri === U - 2 ? L - 3 : L - 1)
 
-const UB_FLAT_ROUNDS = new Set([1, 2]) // Round 2 & Round 3 — spine-fed, don't average parents
-function useNodePositions(scale: number) {
-  const map = useRef(new Map<string, HTMLElement>())
-  const [pos, setPos] = useState<Record<string, Pos>>({})
+  const cols = full ? L + 1 : view === "upper" ? U : L
+  const gap = clamp(width * 0.018, 28, 56)
+  const cardW = clamp((width - PAD * 2 - gap * (cols - 1)) / cols, MIN_CARD_W, MAX_CARD_W)
 
-  useLayoutEffect(() => {
-    const calc = () => {
-      const root = document.querySelector(".bracket-root-s3")
-      if (!root) return
-      const rr = root.getBoundingClientRect()
-      const next: Record<string, Pos> = {}
-      map.current.forEach((el, id) => {
-        const r = el.getBoundingClientRect()
-        next[id] = {
-          x:  (r.left - rr.left + r.width) / scale,
-          lx: (r.left - rr.left) / scale,
-          y:  (r.top  - rr.top  + r.height / 2) / scale,
-        }
+  const ubRows = showUb ? Math.max(...ub.map(r => r.matches.length)) : 0
+  const lbRows = showLb ? Math.max(...lb.map(r => r.matches.length)) : 0
+  const sections = Number(showUb) + Number(showLb)
+  const fixed = sections * HEAD + (sections - 1) * SECTION_GAP + PAD
+  const row = clamp((height - fixed) / (ubRows + lbRows), MIN_ROW, MAX_ROW)
+  const cardH = Math.min(row - 6, 68)
+
+  const contentW = cols * cardW + (cols - 1) * gap
+  const stageW = Math.max(width, contentW + PAD * 2)
+  const offsetX = (stageW - contentW) / 2
+  const colX = (c: number) => offsetX + c * (cardW + gap)
+
+  const contentH = fixed + (ubRows + lbRows) * row
+  const stageH = Math.max(height, contentH)
+  const offsetY = (stageH - contentH) / 2
+
+  const boxes: Box[] = []
+  const lines: Line[] = []
+  const labels: { key: string; text: string; x: number; y: number }[] = []
+  const titles: { key: string; text: string; hint?: string; y: number }[] = []
+
+  const placeSection = (
+    key: string, title: string, hint: string | undefined,
+    rounds: Round[], rows: number, top: number,
+    colOf: (ri: number) => number, pooled: number[],
+  ) => {
+    titles.push({ key, text: title, hint, y: top })
+    const placed = rounds.map((r, ri) => {
+      const x = colX(colOf(ri))
+      labels.push({ key: `${key}-${r.id}`, text: r.label, x, y: top + 28 })
+      return r.matches.map((match, mi): Box => {
+        const centre = (mi + 0.5) * (rows / r.matches.length) * row
+        const box = { match, x, y: top + HEAD + centre - cardH / 2, w: cardW, h: cardH }
+        boxes.push(box)
+        return box
       })
-      setPos(next)
-    }
-    calc()
-    const raf = requestAnimationFrame(() => requestAnimationFrame(calc))
-    const t1 = window.setTimeout(calc, 50)
-    const t2 = window.setTimeout(calc, 150)
-    const t3 = window.setTimeout(calc, 300)
-    const t4 = window.setTimeout(calc, 500)
-    document.fonts?.ready?.then(calc).catch(() => {})
-    window.addEventListener("resize", calc)
-    return () => {
-      cancelAnimationFrame(raf)
-      window.clearTimeout(t1); window.clearTimeout(t2)
-      window.clearTimeout(t3); window.clearTimeout(t4)
-      window.removeEventListener("resize", calc)
-    }
-  }, [scale])
+    })
 
-  return {
-    pos,
-    register: (id: string, el: HTMLElement | null) =>
-      el ? map.current.set(id, el) : map.current.delete(id),
+    placed.forEach((from, ri) => {
+      const to = placed[ri + 1]
+      if (!to) return
+      const isPooled = pooled.includes(ri)
+
+      if (isPooled) {
+        // Neutral shared rail: winners are paired by completion order.
+        const busX = from[0].x + cardW + gap / 2
+        const ys = [...from, ...to].map(b => b.y + b.h / 2)
+        lines.push({ key: `${key}-bus-${ri}`, d: `M ${busX} ${Math.min(...ys)} V ${Math.max(...ys)}` })
+        from.forEach(b => lines.push({ key: `${key}-out-${b.match.id}`, d: `M ${b.x + b.w} ${b.y + b.h / 2} H ${busX}` }))
+        to.forEach(b => lines.push({ key: `${key}-in-${b.match.id}`, d: `M ${busX} ${b.y + b.h / 2} H ${b.x}` }))
+      }
+
+      from.forEach((a, mi) => {
+        const winner = a.match.winner
+        const b =
+          (winner ? to.find(t => t.match.teams?.includes(winner)) : undefined) ??
+          to.find(t => t.match.from?.includes(a.match.id)) ??
+          (isPooled ? undefined : to[Math.min(Math.floor(mi / (from.length / to.length)), to.length - 1)])
+        if (!b) return
+        const midX = isPooled ? a.x + cardW + gap / 2 : b.x - gap / 2
+        // Pooled routes are only drawn when that team is highlighted.
+        if (isPooled && !winner) return
+        lines.push({ key: `${key}-${a.match.id}-${b.match.id}`, d: elbow(a, b, midX), teamId: winner })
+      })
+    })
+    return placed
   }
+
+  let top = offsetY
+  let ubPlaced: Box[][] = []
+  let lbPlaced: Box[][] = []
+  if (showUb) {
+    ubPlaced = placeSection("ub", "UPPER BRACKET · BO1",
+      "Rounds 2 and 3 are paired by which series finished first, not by bracket position.",
+      ub, ubRows, top, ubCol, [0, 1])
+    top += HEAD + ubRows * row + SECTION_GAP
+  }
+  if (showLb) {
+    lbPlaced = placeSection("lb", "LOWER BRACKET · BO1", undefined, lb, lbRows, top, ri => ri, [])
+  }
+
+  if (full) {
+    const ubFinal = ubPlaced[ubPlaced.length - 1][0]
+    const lbFinal = lbPlaced[lbPlaced.length - 1][0]
+    const h = cardH + 10
+    const gf: Box = {
+      match: data.grandFinal, x: colX(L), w: cardW, h, final: true,
+      y: (ubFinal.y + lbFinal.y + cardH - h) / 2,
+    }
+    boxes.push(gf)
+    labels.push({ key: "gf", text: "GRAND FINAL · BO3", x: gf.x, y: gf.y - 26 })
+    ;[ubFinal, lbFinal].forEach(a => {
+      lines.push({ key: `gf-${a.match.id}`, d: elbow(a, gf, gf.x - gap / 2), teamId: a.match.winner, gold: true })
+    })
+  }
+
+  return { boxes, lines, labels, titles, stageW, stageH, cardW, offsetX }
 }
 
-/* ===================== HERO IMAGE HELPER ===================== */
-function getHeroImageUrl(heroName: string): string {
-  const nameMap: Record<string, string> = {
-    "Anti-Mage": "antimage", "Axe": "axe", "Bane": "bane", "Bloodseeker": "bloodseeker",
-    "Crystal Maiden": "crystal_maiden", "Drow Ranger": "drow_ranger", "Earthshaker": "earthshaker",
-    "Juggernaut": "juggernaut", "Mirana": "mirana", "Morphling": "morphling",
-    "Shadow Fiend": "nevermore", "Phantom Lancer": "phantom_lancer", "Puck": "puck",
-    "Pudge": "pudge", "Razor": "razor", "Sand King": "sand_king", "Storm Spirit": "storm_spirit",
-    "Sven": "sven", "Tiny": "tiny", "Vengeful Spirit": "vengefulspirit",
-    "Windranger": "windrunner", "Zeus": "zuus", "Kunkka": "kunkka", "Lina": "lina",
-    "Lion": "lion", "Shadow Shaman": "shadow_shaman", "Tidehunter": "tidehunter",
-    "Witch Doctor": "witch_doctor", "Lich": "lich", "Riki": "riki",
-    "Enigma": "enigma", "Tinker": "tinker", "Sniper": "sniper", "Necrophos": "necrolyte",
-    "Warlock": "warlock", "Beastmaster": "beastmaster", "Queen of Pain": "queenofpain",
-    "Venomancer": "venomancer", "Faceless Void": "faceless_void", "Skeleton King": "skeleton_king",
-    "Wraith King": "skeleton_king", "Death Prophet": "death_prophet",
-    "Phantom Assassin": "phantom_assassin", "Pugna": "pugna", "Templar Assassin": "templar_assassin",
-    "Viper": "viper", "Luna": "luna", "Dragon Knight": "dragon_knight",
-    "Dazzle": "dazzle", "Clockwerk": "rattletrap", "Leshrac": "leshrac",
-    "Nature's Prophet": "furion", "Lifestealer": "life_stealer", "Dark Seer": "dark_seer",
-    "Clinkz": "clinkz", "Omniknight": "omniknight", "Enchantress": "enchantress",
-    "Huskar": "huskar", "Night Stalker": "night_stalker", "Nightstalker": "night_stalker",
-    "Broodmother": "broodmother", "Bounty Hunter": "bounty_hunter", "Weaver": "weaver",
-    "Jakiro": "jakiro", "Batrider": "batrider", "Chen": "chen", "Spectre": "spectre",
-    "Ancient Apparition": "ancient_apparition", "Doom": "doom_bringer",
-    "Ursa": "ursa", "Spirit Breaker": "spirit_breaker", "Gyrocopter": "gyrocopter",
-    "Alchemist": "alchemist", "Invoker": "invoker", "Silencer": "silencer",
-    "Outworld Destroyer": "obsidian_destroyer", "Outworld Destryoyer": "obsidian_destroyer",
-    "Lycan": "lycan", "Brew Master": "brewmaster", "Brewmaster": "brewmaster",
-    "Shadow Demon": "shadow_demon", "Lone Druid": "lone_druid",
-    "Chaos Knight": "chaos_knight", "Meepo": "meepo", "Treant Protector": "treant",
-    "Ogre Magi": "ogre_magi", "Undying": "undying", "Rubick": "rubick",
-    "Disruptor": "disruptor", "Nyx Assassin": "nyx_assassin", "Naga Siren": "naga_siren",
-    "Keeper of the Light": "keeper_of_the_light", "Io": "wisp", "Visage": "visage",
-    "Slark": "slark", "Medusa": "medusa", "Troll Warlord": "troll_warlord",
-    "Centaur Warrunner": "centaur", "Magnus": "magnataur", "Timbersaw": "shredder",
-    "Bristleback": "bristleback", "Tusk": "tusk", "Skywrath Mage": "skywrath_mage",
-    "Abaddon": "abaddon", "Elder Titan": "elder_titan", "Legion Commander": "legion_commander",
-    "Techies": "techies", "Ember Spirit": "ember_spirit", "Earth Spirit": "earth_spirit",
-    "Underlord": "abyssal_underlord", "Terrorblade": "terrorblade", "Phoenix": "phoenix",
-    "Oracle": "oracle", "Winter Wyvern": "winter_wyvern", "Arc Warden": "arc_warden",
-    "Monkey King": "monkey_king", "Dark Willow": "dark_willow", "Pangolier": "pangolier",
-    "Grimstroke": "grimstroke", "GrimStroke": "grimstroke", "Hoodwink": "hoodwink",
-    "Void Spirit": "void_spirit", "Snapfire": "snapfire", "Mars": "mars",
-    "Dawnbreaker": "dawnbreaker", "Marci": "marci", "Primal Beast": "primal_beast",
-    "Muerta": "muerta",
-  }
-  const key = nameMap[heroName] ?? heroName.toLowerCase().replace(/[' ]/g, "_").replace(/[^a-z0-9_]/g, "")
+/* ===================== HERO IMAGES ===================== */
+const HERO_KEYS: Record<string, string> = {
+  "Anti-Mage": "antimage", "Shadow Fiend": "nevermore", "Vengeful Spirit": "vengefulspirit",
+  "Windranger": "windrunner", "Zeus": "zuus", "Necrophos": "necrolyte", "Queen of Pain": "queenofpain",
+  "Wraith King": "skeleton_king", "Clockwerk": "rattletrap", "Nature's Prophet": "furion",
+  "Lifestealer": "life_stealer", "Nightstalker": "night_stalker", "Doom": "doom_bringer",
+  "Outworld Destroyer": "obsidian_destroyer", "Outworld Destryoyer": "obsidian_destroyer",
+  "Brew Master": "brewmaster", "Treant Protector": "treant", "Io": "wisp",
+  "Centaur Warrunner": "centaur", "Magnus": "magnataur", "Timbersaw": "shredder",
+  "Underlord": "abyssal_underlord",
+}
+
+const heroImage = (name: string) => {
+  const key = HERO_KEYS[name] ?? name.toLowerCase().replace(/[' ]/g, "_").replace(/[^a-z0-9_]/g, "")
   return `https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/heroes/icons/${key}.png`
 }
 
-/* ===================== HERO PILL ===================== */
-function HeroPill({ name, won }: { name: string; won: boolean }) {
-  return (
-    <div
-      className="inline-flex items-center rounded shrink-0"
-      style={{ border: `2px solid ${won ? "#16a34a" : "#dc2626"}`, overflow: "hidden", height: 28, width: 28 }}
-      title={name}
-    >
-      <img src={getHeroImageUrl(name)} alt={name} className="w-full h-full object-cover" style={{ display: "block" }} />
-    </div>
-  )
-}
+/* ===================== STYLES ===================== */
+const CSS = `
+.s3{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;width:100%;
+  background:#0b111c;border:1px solid #26344a;border-radius:14px;color:#f4f7fb;overflow:hidden}
+.s3 *{box-sizing:border-box}
+.s3-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 20px;
+  min-height:52px;padding:8px 12px;border-bottom:1px solid #26344a}
+.s3-title{margin:0;font-size:18px;font-weight:800;letter-spacing:.14em;color:#f5c542}
+.s3-tabs{display:flex;gap:4px;background:#141d2c;padding:3px;border-radius:9px}
+.s3-tab{border:0;background:transparent;color:#b6c3d6;font-size:13px;font-weight:700;padding:5px 14px;border-radius:7px;cursor:pointer}
+.s3-tab[aria-pressed="true"]{background:#f5c542;color:#171202}
+.s3-body{position:relative;flex:1;min-height:0}
+.s3-scroll{position:absolute;inset:0;overflow:auto}
+.s3-stage{position:relative}
+.s3-lines{position:absolute;inset:0;pointer-events:none}
+.s3-section{position:absolute;display:flex;align-items:baseline;gap:14px;white-space:nowrap;font-size:15px;font-weight:800;letter-spacing:.08em}
+.s3-hint{font-size:13px;font-weight:500;letter-spacing:0;color:#f3d58a}
+.s3-label{position:absolute;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;text-align:center;color:#9fb0c8}
+.s3-card{position:absolute;display:flex;flex-direction:column;padding:0;overflow:hidden;text-align:left;font:inherit;color:inherit;
+  background:#172132;border:1px solid #33445f;border-radius:9px}
+button.s3-card{cursor:pointer}
+button.s3-card:hover,button.s3-card:focus-visible{border-color:#7dd3fc;outline:none}
+.s3-card.final{border:2px solid #f5c542;box-shadow:0 0 24px rgba(245,197,66,.25)}
+.s3-card.dim{opacity:.35}
+.s3-row{flex:1;min-height:0;display:flex;align-items:center;gap:9px;padding-right:10px;width:100%}
+.s3-row+.s3-row{border-top:1px solid #283750}
+.s3-row.won{background:#22314a}
+.s3-bar{align-self:stretch;width:5px;flex-shrink:0}
+.s3-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;color:#aebbd0}
+.won .s3-name{color:#fff;font-weight:800}
+.final .won .s3-name,.final .won .s3-score{color:#f5c542}
+.s3-row.dq .s3-name{text-decoration:line-through;color:#fca5a5}
+.s3-score{font-weight:800;font-variant-numeric:tabular-nums;color:#8fa0ba}
+.won .s3-score{color:#4ade80}
+.s3-tag{font-size:12px;font-weight:800;color:#fbbf24}
+.s3-overlay{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,14,.75)}
+.s3-dialog{width:min(640px,100%);max-height:100%;overflow:auto;background:#111a29;color:#f4f7fb;border:1px solid #3a4d6b;border-radius:14px}
+.s3-dhead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid #2a3a54;font-size:18px;font-weight:800}
+.s3-close{border:1px solid #3a4d6b;background:transparent;color:inherit;border-radius:8px;font-size:14px;padding:6px 12px;cursor:pointer}
+.s3-note{margin:0;padding:12px 18px;font-size:15px;line-height:1.5;background:rgba(251,191,36,.1);color:#fde7ad}
+.s3-game{padding:14px 18px;border-top:1px solid #2a3a54}
+.s3-meta{display:flex;justify-content:space-between;font-size:13px;color:#9fb0c8;margin-bottom:10px}
+.s3-meta a{color:#7dd3fc;display:flex;gap:6px;align-items:center}
+.s3-side{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;font-size:15px;font-weight:700}
+.s3-side b{margin-left:auto;font-size:20px}
+.s3-heroes{display:flex;gap:6px;width:100%}
+.s3-heroes img{width:36px;height:36px;border-radius:6px;object-fit:cover;background:#0b111c}
+`
 
-/* ===================== MATCH INFO TOOLTIP ===================== */
-function MatchInfoTooltip({ games, teams, note }: { games: GameDetail[]; teams: (Team | null)[]; note?: string }) {
-  const [open, setOpen] = useState(false)
-  const btnRef = useRef<HTMLButtonElement>(null)
-  const [coords, setCoords] = useState({ top: 0, left: 0, openUp: false })
-
-  useEffect(() => {
-    if (!open || !btnRef.current) return
-    const r = btnRef.current.getBoundingClientRect()
-    const popW = Math.min(580, window.innerWidth - 24)
-    const popH = Math.min(games.length * 70 + (note ? 36 : 0), window.innerHeight - 24)
-    const openUp = r.bottom + popH > window.innerHeight - 12
-    const left = Math.max(12, Math.min(r.left - 10, window.innerWidth - popW - 12))
-    const top = Math.max(12, Math.min(
-      openUp ? r.top - popH - 4 : r.bottom + 4,
-      window.innerHeight - popH - 12,
-    ))
-    setCoords({ top, left, openUp })
-  }, [open, games.length, note])
-
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (btnRef.current && !btnRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener("mousedown", handler)
-    return () => document.removeEventListener("mousedown", handler)
-  }, [open])
-
-  const t0 = teams[0]; const t1 = teams[1]
-
-  const popover = (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0, y: coords.openUp ? 4 : -4, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.97 }}
-          transition={{ duration: 0.12 }}
-          onMouseDown={e => e.stopPropagation()}
-          style={{
-            position: "fixed", top: coords.top, left: coords.left,
-            width: "min(580px, calc(100vw - 24px))", maxHeight: "calc(100dvh - 24px)",
-            background: "#0d1117", border: "1px solid rgba(255,255,255,0.1)",
-            borderRadius: 8, boxShadow: "0 20px 60px rgba(0,0,0,0.95)",
-            zIndex: 99999, pointerEvents: "auto", overflow: "auto",
-          }}
-        >
-          <div>
-            {note && (
-              <div className="flex items-start gap-2 px-3 py-2"
-                style={{ background: "rgba(251,191,36,0.08)", borderBottom: "1px solid rgba(251,191,36,0.2)" }}>
-                <span className="text-[9px] font-black shrink-0 mt-px" style={{ color: "#fbbf24" }}>⚠ NOTE:</span>
-                <p className="text-[9px] leading-snug" style={{ color: "#f0ede6" }}>{note}</p>
-              </div>
-            )}
-            {games.map(g => {
-              const team0isRadiant = t0?.id === g.radiant
-              const team0Score = team0isRadiant ? g.radiantScore : g.direScore
-              const team1Score = team0isRadiant ? g.direScore : g.radiantScore
-              const t0won = g.winner === t0?.id
-              const t1won = g.winner === t1?.id
-              const t0heroes = (team0isRadiant ? g.radiantHeroes : g.direHeroes) ?? []
-              const t1heroes = (team0isRadiant ? g.direHeroes : g.radiantHeroes) ?? []
-              return (
-                <div key={g.game} style={{ borderBottom: games.length > 1 ? "1px solid rgba(255,255,255,0.04)" : "none" }}>
-                  <div className="flex items-center justify-between px-3 py-2"
-                    style={{ background: "rgba(255,255,255,0.03)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}>
-                    <span className="text-[9px] text-slate-400 font-bold tracking-wider">GAME {g.game}</span>
-                    {g.dotabuffUrl && (
-                      <a href={g.dotabuffUrl} target="_blank" rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 text-[9px] font-semibold hover:opacity-80 transition-opacity"
-                        style={{ color: "#6e90b0" }} onClick={e => e.stopPropagation()}>
-                        <img src="/icons/dotabuff.png" alt="Dotabuff" className="shrink-0" style={{ width: 12, height: 12 }} />
-                        <span>Show Match</span>
-                      </a>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between px-3 pt-2 pb-1" style={{ background: "rgba(255,255,255,0.02)" }}>
-                    <div className="flex-1 flex justify-center">
-                      <span className="text-[11px] font-bold" style={{ color: t0?.color ?? "#888" }}>{t0?.name ?? "TBD"}</span>
-                    </div>
-                    <div className="flex items-center gap-2 px-4">
-                      <span className="text-[15px] font-black tabular-nums" style={{ color: "#f0ede6" }}>{team0Score}</span>
-                      <span className="text-[11px] text-slate-500 font-bold">:</span>
-                      <span className="text-[15px] font-black tabular-nums" style={{ color: "#f0ede6" }}>{team1Score}</span>
-                    </div>
-                    <div className="flex-1 flex justify-center">
-                      <span className="text-[11px] font-bold" style={{ color: t1?.color ?? "#888" }}>{t1?.name ?? "TBD"}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 px-3 py-2.5" style={{ background: "rgba(255,255,255,0.02)" }}>
-                    <span className="text-[9px] font-black rounded px-1.5 shrink-0"
-                      style={{ background: t0won ? "#16a34a" : "#dc2626", color: "#fff", lineHeight: "20px", height: 20, display: "inline-flex", alignItems: "center" }}>
-                      {t0won ? "W" : "L"}
-                    </span>
-                    <div className="shrink-0" title={team0isRadiant ? "Radiant" : "Dire"}>
-                      <img src={team0isRadiant ? "/Radiant_icon.webp" : "/Dire_icon.webp"} alt={team0isRadiant ? "Radiant" : "Dire"} style={{ width: 18, height: 18, display: "block" }} />
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {t0heroes.map((h, hi) => <HeroPill key={hi} name={h} won={t0won} />)}
-                    </div>
-                    <span className="text-[10px] text-slate-400 font-mono shrink-0 px-2 mx-auto">{g.duration}</span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {t1heroes.map((h, hi) => <HeroPill key={hi} name={h} won={t1won} />)}
-                    </div>
-                    <div className="shrink-0" title={team0isRadiant ? "Dire" : "Radiant"}>
-                      <img src={team0isRadiant ? "/Dire_icon.webp" : "/Radiant_icon.webp"} alt={team0isRadiant ? "Dire" : "Radiant"} style={{ width: 18, height: 18, display: "block" }} />
-                    </div>
-                    <span className="text-[9px] font-black rounded px-1.5 shrink-0"
-                      style={{ background: t1won ? "#16a34a" : "#dc2626", color: "#fff", lineHeight: "20px", height: 20, display: "inline-flex", alignItems: "center" }}>
-                      {t1won ? "W" : "L"}
-                    </span>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-
-  return (
-    <div className="relative" style={{ zIndex: 60 }}>
-      <button
-        type="button"
-        ref={btnRef}
-        onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
-        aria-label="View match details"
-        aria-expanded={open}
-        title="View match details"
-        className="flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100"
-        style={{
-          width: 18, height: 18, minWidth: 18,
-          background: open ? "rgba(245,197,66,0.32)" : "rgba(239,160,63,0.16)",
-          color: open ? GOLD : "#ffdca7",
-          border: `1px solid ${open ? "rgba(245,197,66,0.72)" : "rgba(239,160,63,0.62)"}`,
-          boxShadow: "0 0 8px rgba(239,160,63,0.24)",
-          fontSize: 12, fontWeight: 800, lineHeight: 1,
-          flexShrink: 0, cursor: "pointer", touchAction: "manipulation",
-        }}
-      >i</button>
-      {createPortal(popover, document.body)}
-    </div>
-  )
-}
-
-/* ===================== NOTE BADGE (portal tooltip) ===================== */
-function NoteBadge({ note }: { note: string }) {
-  const [open, setOpen] = useState(false)
-  const btnRef = useRef<HTMLDivElement>(null)
-  const [coords, setCoords] = useState({ top: 0, left: 0, openRight: false })
+/* ===================== MATCH DETAILS ===================== */
+function MatchDialog({ match, teams, onClose }: { match: Match; teams: Team[]; onClose: () => void }) {
+  const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    if (!open || !btnRef.current) return
-    const r = btnRef.current.getBoundingClientRect()
-    const popW = 220
-    const openRight = r.left - popW - 8 < 0
-    const left = openRight
-      ? r.right + window.scrollX + 8
-      : r.left + window.scrollX - popW - 8
-    const top = r.top + window.scrollY + r.height / 2
-    setCoords({ top, left, openRight })
-  }, [open])
+    const opener = document.activeElement as HTMLElement | null
+    closeRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose()
+    window.addEventListener("keydown", onKey)
+    return () => { window.removeEventListener("keydown", onKey); opener?.focus() }
+  }, [onClose])
 
-  useEffect(() => {
-    if (!open) return
-    const handler = (e: MouseEvent) => {
-      if (btnRef.current && !btnRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener("mousedown", handler)
-    return () => document.removeEventListener("mousedown", handler)
-  }, [open])
+  const find = (id?: string) => teams.find(t => t.id === id)
+  const pair = [find(match.teams?.[0]), find(match.teams?.[1])]
+  const title = pair.map(t => t?.name ?? "TBD").join(" vs ")
 
-  const popover = (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.95 }}
-          transition={{ duration: 0.1 }}
-          onMouseDown={e => e.stopPropagation()}
-          style={{
-            position: "absolute",
-            top: coords.top,
-            left: coords.left,
-            transform: "translateY(-50%)",
-            width: 220,
-            background: "#0d1117",
-            border: "1px solid rgba(251,191,36,0.35)",
-            borderRadius: 6,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.85), 0 0 0 1px rgba(251,191,36,0.1)",
-            zIndex: 99999,
-            pointerEvents: "auto",
-            padding: "8px 10px",
-          }}
-        >
-          {/* Arrow pointing toward the badge */}
-          <div style={{
-            position: "absolute",
-            top: "50%",
-            transform: "translateY(-50%)",
-            ...(coords.openRight
-              ? { right: "100%", borderRight: "5px solid rgba(251,191,36,0.35)", borderTop: "4px solid transparent", borderBottom: "4px solid transparent" }
-              : { left: "100%", borderLeft: "5px solid rgba(251,191,36,0.35)", borderTop: "4px solid transparent", borderBottom: "4px solid transparent" }),
-          }} />
-          <p className="text-[9px] font-medium leading-snug" style={{ color: "#f0ede6" }}>
-            <span style={{ color: "#fbbf24", fontWeight: 700 }}>⚠ NOTE: </span>
-            {note}
-          </p>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-
-  return (
-    <div style={{ zIndex: 60 }}>
-      <div
-        ref={btnRef}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setOpen(v => !v) }}
-        className="flex items-center justify-center rounded-full cursor-default"
-        style={{
-          width: 15, height: 15,
-          background: open ? "rgba(251,191,36,0.25)" : "rgba(251,191,36,0.15)",
-          color: "#fbbf24",
-          border: "1px solid rgba(251,191,36,0.45)",
-          fontSize: 9, fontWeight: 700, lineHeight: 1,
-        }}
-      >!</div>
-      {createPortal(popover, document.body)}
-    </div>
-  )
-}
-
-/* ===================== MATCH NODE ===================== */
-function MatchNode({
-  id, teams, winner, register, isGrandFinal, cardH, visualW, dqTeamId, games, note,
-}: {
-  id: string
-  teams: (Team | null)[]
-  winner?: string
-  isGrandFinal?: boolean
-  cardH: number
-  visualW: number
-  register: (id: string, el: HTMLElement | null) => void
-  dqTeamId?: string
-  games?: GameDetail[]
-  note?: string
-  allTeams?: Team[]
-}) {
-  const slotH = Math.floor((cardH - 28) / 2)
-  const isSingle = teams.length === 1
-  const hasGames = (games?.length ?? 0) > 0
-
-  const seriesWins = useMemo(() => {
-    const map: Record<string, number> = {}
-    games?.forEach(g => { map[g.winner] = (map[g.winner] ?? 0) + 1 })
-    return map
-  }, [games])
-
-  return (
-    <motion.div
-      ref={el => register(id, el)}
-      initial={{ opacity: 0, x: -8 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.35, ease: "easeOut" }}
-      whileHover={{ scale: 1.03, y: -1 }}
-      className="rounded-md cursor-default relative"
-      style={{
-        width: visualW, height: cardH,
-        background: BRACKET_THEME.nodeBackground,
-        border: isGrandFinal ? "1px solid rgba(245,197,66,0.72)" : BRACKET_THEME.nodeBorder,
-        boxShadow: isGrandFinal
-          ? "0 0 22px rgba(245,197,66,0.24),0 0 8px rgba(245,197,66,0.12),0 4px 12px rgba(0,0,0,0.55)"
-          : BRACKET_THEME.nodeShadow,
-        overflow: "visible",
-      }}
-    >
-      <div className="absolute inset-x-0 top-0 h-1 rounded-t-md" style={{ background: isGrandFinal ? "linear-gradient(90deg,#f6d17b,#b9662e)" : "linear-gradient(90deg,rgba(239,160,63,0.8),rgba(239,160,63,0.08))" }} />
-      <div className="flex flex-col h-full" style={{ paddingTop: 6, paddingBottom: 6, gap: 3, paddingLeft: 5, paddingRight: hasGames ? 26 : 5 }}>
-        {teams.map((t, i) => {
-          const win  = Boolean(t?.id && t.id === winner)
-          const isDQ = Boolean(t?.id && t.id === dqTeamId)
-          const highlight = win || isSingle
-          const lose = winner && !win
-          const score = hasGames ? (seriesWins[t?.id ?? ""] ?? 0) : null
-          const teamColor = isDQ ? "#ef4444" : t?.color ?? "#64748b"
-          const teamMark = (t?.name ?? "TBD").trim().slice(0, 2).toUpperCase()
+  return createPortal(
+    <div className="s3-overlay" onMouseDown={onClose}>
+      <div className="s3-dialog" role="dialog" aria-modal="true" aria-label={title} onMouseDown={e => e.stopPropagation()}>
+        <div className="s3-dhead">
+          <span>{title}</span>
+          <button ref={closeRef} type="button" className="s3-close" onClick={onClose}>Close</button>
+        </div>
+        {match.note && <p className="s3-note">⚠ {match.note}</p>}
+        {match.games?.map(g => {
+          const firstIsRadiant = pair[0]?.id === g.radiant
           return (
-            <div
-              key={i}
-              ref={el => register(slotKey(id, i), el)}
-              className={`flex items-center gap-1 px-2 rounded-md transition-all ${
-                win && !isGrandFinal ? "hover:shadow-[0_0_18px_rgba(34,197,94,0.85)]" : ""
-              } ${lose && !isGrandFinal ? "hover:shadow-[0_0_18px_rgba(239,68,68,0.8)]" : ""
-              } ${isGrandFinal && win ? "hover:shadow-[0_0_22px_rgba(245,197,66,0.95)]" : ""
-              } ${isGrandFinal && lose ? "hover:shadow-[0_0_18px_rgba(159,166,173,0.9)]" : ""}`}
-              style={{
-                flex: 1, height: slotH,
-                background: isDQ
-                  ? "rgba(127,29,29,0.45)"
-                  : isGrandFinal && win
-                  ? "linear-gradient(90deg,rgba(245,197,66,0.18) 0%,rgba(245,197,66,0.06) 100%)"
-                  : highlight ? BRACKET_THEME.rowHighlight : "transparent",
-                boxShadow: isDQ
-                  ? "inset 0 0 0 1px rgba(255,0,0,0.2)"
-                  : isGrandFinal && win
-                  ? "inset 0 0 12px rgba(245,197,66,0.15)"
-                  : win ? `0 0 8px ${t?.color ?? "#fff"}33` : "none",
-              }}
-            >
-              <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border text-[7px] font-black"
-                style={{ color: teamColor, borderColor: `${teamColor}99`, background: `${teamColor}22`, boxShadow: `0 0 8px ${teamColor}22` }}>
-                {teamMark}
-              </span>
-              <span
-                className={`text-base leading-none flex-1 font-semibold truncate ${isDQ ? "line-through opacity-70" : ""}`}
-                style={{
-                  color: isDQ ? "#fca5a5"
-                    : isGrandFinal && win ? GOLD
-                    : isGrandFinal && !!lose ? "#cbd5e1"
-                    : highlight ? "#ffffff" : "#e2ecfa",
-                  textShadow: isGrandFinal && win ? "0 0 6px rgba(245,197,66,0.6)" : "none",
-                }}
-              >
-                {t?.name ?? "TBD"}
-              </span>
-              {/* Score — kills for BO1, series wins for BO3+ */}
-              {score !== null && !isDQ && (
-                <span className="text-base leading-none font-bold shrink-0 ml-1 tabular-nums"
-                  style={{
-                    color: isGrandFinal && win
-                      ? "#f5c542"
-                      : win ? "#f0ede6" : "#a7b3c2",
-                    minWidth: 10,
-                    textAlign: "right",
-                    textShadow: isGrandFinal && win ? "0 0 8px rgba(245,197,66,0.8)" : "none",
-                  }}>
-                  {score}
-                </span>
-              )}
+            <div key={g.game} className="s3-game">
+              <div className="s3-meta">
+                <span>Game {g.game} · {g.duration}</span>
+                {g.dotabuffUrl && (
+                  <a href={g.dotabuffUrl} target="_blank" rel="noopener noreferrer">
+                    <img src="/icons/dotabuff.png" alt="" width={14} height={14} />Show match
+                  </a>
+                )}
+              </div>
+              {pair.map((team, i) => {
+                const radiant = i === 0 ? firstIsRadiant : !firstIsRadiant
+                const won = g.winner === team?.id
+                const heroes = (radiant ? g.radiantHeroes : g.direHeroes) ?? []
+                return (
+                  <div key={i} className="s3-side">
+                    <img src={radiant ? "/Radiant_icon.webp" : "/Dire_icon.webp"} alt={radiant ? "Radiant" : "Dire"} width={22} height={22} />
+                    <span style={{ color: team?.color }}>{team?.name ?? "TBD"}</span>
+                    <span style={{ color: won ? "#4ade80" : "#f87171", fontSize: 13 }}>{won ? "WIN" : "LOSS"}</span>
+                    <b>{radiant ? g.radiantScore : g.direScore}</b>
+                    <div className="s3-heroes">
+                      {heroes.map((h, hi) => <img key={hi} src={heroImage(h)} alt={h} title={h} />)}
+                    </div>
+                  </div>
+                )
+              })}
             </div>
           )
         })}
       </div>
-      {/* ⓘ button — centered vertically at the right edge, only when games data exists */}
-      {hasGames && (
-        <div className="absolute flex items-center justify-center" style={{ right: 4, top: 0, bottom: 0 }}>
-          <MatchInfoTooltip games={games!} teams={teams} note={note} />
-        </div>
-      )}
-      {/* Note badge — shown when no games but a note is present (e.g. bye/walkover) */}
-      {!hasGames && note && (
-        <div className="absolute flex items-center justify-center" style={{ right: 4, top: 0, bottom: 0 }}>
-          <NoteBadge note={note} />
-        </div>
-      )}
-    </motion.div>
+    </div>,
+    document.body,
   )
 }
 
-/* ===================== CONNECTORS ===================== */
-type FlowS3 = {
-  from: string; to: string; color: string
-  spine?: boolean       // team stub: slot → spine (stops AT spine X)
-  spineX?: number
-  fromSpine?: boolean   // winner exit: starts AT spineX, goes to next match
-  fromSpineY?: number   // the Y on the spine where the exit begins
-  toGF?: "ub" | "lb"
-  straight?: boolean
-}
-
-function ConnectorsS3({ pos, flows }: { pos: Record<string, Pos>; flows: FlowS3[] }) {
-  const STEP = COL_GAP / 2
-
-  const incomingMap = useMemo(() => {
-    const map = new Map<string, FlowS3[]>()
-    flows.forEach(f => { const a = map.get(f.to) ?? []; a.push(f); map.set(f.to, a) })
-    return map
-  }, [flows])
-
-  // Build spine extents from actual rendered positions
-  // Include BOTH spine (exit stubs) AND fromSpine (entry stubs) so the
-  // backbone fully spans every connection point on both sides.
-  const spineExtents = useMemo(() => {
-    const extents = new Map<number, { minY: number; maxY: number }>()
-    const expand = (sx: number, y: number) => {
-      const cur = extents.get(sx)
-      if (!cur) { extents.set(sx, { minY: y, maxY: y }) }
-      else { cur.minY = Math.min(cur.minY, y); cur.maxY = Math.max(cur.maxY, y) }
-    }
-    flows.forEach(f => {
-      if (f.spineX === undefined) return
-      if (f.spine) {
-        // exit stub: the slot's Y
-        const y = pos[f.from]?.y
-        if (y !== undefined) expand(f.spineX, y)
-      }
-      if (f.fromSpine) {
-        // entry stub: the destination slot/card's Y
-        const y = pos[f.to]?.y
-        if (y !== undefined) expand(f.spineX, y)
-      }
-    })
-    return extents
-  }, [flows, pos])
+/* ===================== MATCH CARD ===================== */
+function MatchCard({ box, teams, active, onHover, onOpen }: {
+  box: Box; teams: Team[]; active: string | null
+  onHover: (id: string | null) => void
+  onOpen: (m: Match) => void
+}) {
+  const { match, x, y, w, h, final } = box
+  const ids = match.teams?.length ? match.teams : [undefined, undefined]
+  const hasGames = !!match.games?.length
+  const clickable = hasGames || !!match.note
+  const dim = !!active && !match.teams?.includes(active)
+  const fontSize = clamp(Math.round(h * 0.3), 14, 18)
+  const style: CSSProperties = { left: x, top: y, width: w, height: h, fontSize }
+  const Tag = clickable ? "button" : "div"
 
   return (
-    <svg className="absolute inset-0 pointer-events-none"
-      style={{ width: "100%", height: "100%", overflow: "visible", filter: "drop-shadow(0 0 2px rgba(239,160,63,0.45))" }}>
-
-      {/* ── Silver spine backbone — drawn first so it's behind team lines ── */}
-      {Array.from(spineExtents.entries()).map(([sx, { minY, maxY }]) => (
-        <path key={`spine-${sx}`}
-          d={`M ${sx} ${minY} L ${sx} ${maxY}`}
-          fill="none" stroke={SILVER} strokeWidth={2.5} strokeLinecap="round" opacity={0.7} />
-      ))}
-
-      {flows.map((f, i) => {
-        const a = pos[f.from], b = pos[f.to]
-        if (!a) return null
-
-        // ── Team stub: colored horizontal from slot right-edge → stops 2px before spine ──
-        if (f.spine && f.spineX !== undefined) {
-          const stopX = f.spineX - 2
-          if (a.x >= stopX) return null
-          return (
-            <path key={i}
-              d={`M ${a.x} ${a.y} L ${stopX} ${a.y}`}
-              fill="none" stroke={f.color} strokeWidth={1.8} strokeLinecap="round" opacity={0.85} />
-          )
-        }
-
-        // ── fromSpine: spine+2 → b.lx at b.y ──
-        // Covers both:
-        //   winner exit  (from=R1 slot, to=R2 match) — draws to match left edge at match Y
-        //   entry stub   (from=R2 slot, to=R2 slot)  — draws to slot left edge at slot Y
-        if (f.fromSpine && f.spineX !== undefined && b) {
-          const startX = f.spineX + 2
-          const endX   = b.lx
-          const endY   = b.y
-          if (endX <= startX) return null   // nothing to draw if slot is left of spine
-          return (
-            <path key={i}
-              d={`M ${startX} ${endY} L ${endX} ${endY}`}
-              fill="none" stroke={f.color} strokeWidth={1.8} strokeLinecap="round" opacity={0.85} />
-          )
-        }
-
-        if (!b) return null
-
-        // ── GF gold paths ──
-        if (f.toGF) {
-          const midX = a.x + STEP
-          return (
-            <g key={i}>
-              <path d={`M ${a.x} ${a.y} L ${midX} ${a.y}`} fill="none" stroke={GOLD} strokeWidth={2} strokeLinecap="round" opacity={0.75} />
-              <path d={`M ${midX} ${a.y} L ${midX} ${b.y}`} fill="none" stroke={GOLD} strokeWidth={2} strokeLinecap="round" opacity={0.75} />
-              <path d={`M ${midX} ${b.y} L ${b.lx} ${b.y}`} fill="none" stroke={GOLD} strokeWidth={2} strokeLinecap="round" opacity={0.75} />
-            </g>
-          )
-        }
-
-        if (f.straight) {
-          return <path key={i} d={`M ${a.x} ${a.y} L ${b.lx} ${b.y}`} fill="none" stroke={f.color} strokeWidth={2} strokeLinecap="round" opacity={0.9} />
-        }
-
-        // ── Normal 2-parent merge ──
-        const group = incomingMap.get(f.to) ?? []
-        const isMerge = group.filter(g => !g.spine && !g.fromSpine && !g.straight && !g.toGF).length === 2
-        if (isMerge) {
-          const midX = a.x + STEP
-          return (
-            <g key={i}>
-              <path d={`M ${a.x} ${a.y} L ${midX} ${a.y}`} fill="none" stroke={f.color} strokeWidth={1.8} strokeLinecap="round" />
-              <path d={`M ${midX} ${a.y} L ${midX} ${b.y}`} fill="none" stroke={f.color} strokeWidth={1.8} strokeLinecap="round" />
-              <path d={`M ${midX} ${b.y} L ${b.lx} ${b.y}`} fill="none" stroke={SILVER} strokeWidth={2.2} strokeLinecap="round" />
-            </g>
-          )
-        }
-
-        // fallback
+    <Tag
+      className={`s3-card${final ? " final" : ""}${dim ? " dim" : ""}`}
+      style={style}
+      {...(clickable ? { type: "button" as const, onClick: () => onOpen(match), title: "View match details" } : {})}
+    >
+      {ids.map((id, i) => {
+        const team = teams.find(t => t.id === id)
+        const dq = !!id && id === match.dqTeamId
+        const won = !!id && id === match.winner
+        const wins = match.games?.filter(g => g.winner === id).length ?? 0
         return (
-          <path key={i}
-            d={`M ${a.x} ${a.y} L ${a.x+STEP} ${a.y} L ${a.x+STEP} ${b.y} L ${b.lx} ${b.y}`}
-            fill="none" stroke={f.color} strokeWidth={1.8} strokeLinecap="round" />
+          <span
+            key={i}
+            className={`s3-row${won ? " won" : ""}${dq ? " dq" : ""}`}
+            onMouseEnter={() => onHover(id ?? null)}
+            onMouseLeave={() => onHover(null)}
+          >
+            <span className="s3-bar" style={{ background: dq ? "#ef4444" : team?.color ?? "#475569" }} />
+            <span className="s3-name">{team?.name ?? "TBD"}</span>
+            {hasGames && !dq && <span className="s3-score">{wins}</span>}
+            {!hasGames && match.note && i === 0 && <span className="s3-tag">NOTE</span>}
+          </span>
         )
       })}
-    </svg>
+    </Tag>
   )
 }
 
 /* ===================== MAIN COMPONENT ===================== */
 export default function BracketS3({ data }: { data: BracketData3 }) {
-  const { viewportRef, frameRef, scale, scrollMode } = useBracketFit()
-  const { pos, register } = useNodePositions(scale)
-  const handleMatchHover = useCallback((_id: string | null) => {}, [])
-  void handleMatchHover
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  const [view, setView] = useState<View>("full")
+  const [active, setActive] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Match | null>(null)
+  const closeDialog = useRef(() => setSelected(null)).current
 
-  // ── Layout dimensions ──────────────────────────────────────────────────
-  const ubRounds = data.upper.rounds
-  const lbRounds = data.lower.rounds
+  useLayoutEffect(() => {
+    const el = bodyRef.current
+    if (!el) return
+    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight })
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
-  const ubMaxMatches = Math.max(...ubRounds.map(r => r.matches.length))
-  const lbMaxMatches = Math.max(...lbRounds.map(r => r.matches.length))
+  const layout = size.w ? buildLayout(data, view, size.w, size.h) : null
+  const activeColor = data.teams.find(t => t.id === active)?.color
 
-  // Natural row height for both brackets
-  const LB_STACK = STACK
-  const COL_STRIDE = CARD_W + COL_GAP   // consistent gap everywhere
-
-  // ── Column alignment ─────────────────────────────────────────────────
-  // LB's round count is the master grid (it always has ≥ UB's rounds).
-  // UB round N maps onto that grid: early rounds align 1:1 (UB R1↔LB R1,
-  // UB R2↔LB R2 …), but the last TWO upper-bracket columns compress onto
-  // the last TWO lower-bracket columns — UB's second-to-last round sits
-  // above LB's third-to-last round, and UB Final sits directly above LB
-  // Final. The LB columns in between are intentional gaps with nothing
-  // above them, mirroring how a real double-elim bracket compresses.
-  const U = ubRounds.length
-  const L = lbRounds.length
-  const ubColIndex = (ri: number) => {
-    if (ri <= U - 3) return ri
-    if (ri === U - 2) return L - 3
-    return L - 1 // last UB round (Final) → last LB round (LB Final)
-  }
-
-  const colLeft = (ci: number) => 12 + ci * COL_STRIDE
-  const ubRoundLeft = (ri: number) => colLeft(ubColIndex(ri))
-  const lbRoundLeft = (ri: number) => colLeft(ri)
-
-  // Both panels share the same width (LB's full column span) so UB and LB
-  // visually match instead of one bracket being wider than the other.
-  const PANEL_W = L * COL_STRIDE + CARD_W + 24
-  const UB_PANEL_W = PANEL_W
-  const LB_PANEL_W = PANEL_W
-
-  const UB_PANEL_H = ubMaxMatches * STACK + 48
-  const LB_PANEL_H = lbMaxMatches * LB_STACK + 48
-
-  const PANEL_GAP = 26   // vertical gap between UB panel and LB panel
-  const LB_TOP = UB_PANEL_H + PANEL_GAP
-
-  // ── Grand Final vertical position ──────────────────────────────────────
-  // Computed as the true midpoint between the UB Final card's and LB
-  // Final card's actual Y — not just centered against total panel height —
-  // so the GF card sits dead-center on the gold connector line regardless
-  // of how tall each bracket ends up being.
-  const UB_CONTENT_TOP = 8 + LABEL_H + 16
-  const LB_CONTENT_TOP = LB_TOP + LABEL_H + 16
-
-  const ubFinalCache = new Map<string, number>()
-  const ubFinalRoundIdx = ubRounds.length - 1
-  const ubFinalY = getMatchY(ubFinalRoundIdx, 0, ubRounds, ubFinalCache, UB_FLAT_ROUNDS)
-  const ubFinalAbsY = UB_CONTENT_TOP + ubFinalY + CARD_H / 2
-
-  const lbFinalCache = new Map<string, number>()
-  const lbFinalRoundIdx = lbRounds.length - 1
-  const lbFinalY = getMatchY(lbFinalRoundIdx, 0, lbRounds, lbFinalCache, undefined, LB_STACK)
-  const lbFinalAbsY = LB_CONTENT_TOP + lbFinalY + CARD_H / 2
-
-  const GF_CARD_H = Math.round(CARD_H * 1.15)
-  const GF_CARD_W = Math.round(CARD_W * 1.15)
-  const GF_GAP     = 52   // horizontal gap between brackets and GF
-
-  const BRACKET_W = PANEL_W
-  const GF_PANEL_W = GF_CARD_W + 32
-  const GF_PANEL_X = BRACKET_W + GF_GAP
-  const GF_CARD_LEFT = GF_PANEL_X + 16
-
-  const GF_CARD_TOP = Math.round((ubFinalAbsY + lbFinalAbsY) / 2 - GF_CARD_H / 2)
-  const GF_PANEL_TOP = GF_CARD_TOP - 26
-  const GF_PANEL_H = GF_CARD_H + 52
-
-  const totalBracketsH = LB_TOP + LB_PANEL_H
-  const TOTAL_W = GF_PANEL_X + GF_PANEL_W + 20
-  const TOTAL_H = Math.max(totalBracketsH, GF_PANEL_TOP + GF_PANEL_H) + 20
-
-  const ubWinner = ubRounds.flatMap(r => r.matches).find(m => m.id === "UB_FINAL")
-  const lbWinner = lbRounds.flatMap(r => r.matches).find(m => m.id === "LB_FINAL")
-
-  // Spine X positions: R1→R2 and R2→R3 — midpoint between the two columns
-  const SPINE_X_R1 = ubRoundLeft(0) + CARD_W + COL_GAP / 2
-  const SPINE_X_R2 = ubRoundLeft(1) + CARD_W + COL_GAP / 2
-
-  // ── Flow computation ───────────────────────────────────────────────────
-  const flows = useMemo<FlowS3[]>(() => {
-    const f: FlowS3[] = []
-
-    const ubCacheMap = ubRounds.map(() => new Map<string, number>())
-    ubRounds.forEach((r, ri) => {
-      r.matches.forEach((_m, mi) => getMatchY(ri, mi, ubRounds, ubCacheMap[ri]))
-    })
-
-    const findTargetByTeam = (nextRound: Round, teamId?: string | null) =>
-      teamId ? nextRound.matches.find(t => t.teams?.includes(teamId)) : undefined
-
-    ubRounds.forEach((r, ri) => {
-      const nextRound = ubRounds[ri + 1]
-      if (!nextRound) return
-
-      const isSpineRound = ri === 0 || ri === 1
-      const spineX = ri === 0 ? SPINE_X_R1 : SPINE_X_R2
-
-      r.matches.forEach((m, mi) => {
-        const clampedIdx = Math.min(Math.floor(mi / 2), nextRound.matches.length - 1)
-        const fallbackTarget =
-          findTargetByTeam(nextRound, m.teams?.[0]) ??
-          findTargetByTeam(nextRound, m.teams?.[1]) ??
-          nextRound.matches[clampedIdx]
-        if (!fallbackTarget) return
-
-        if (isSpineRound) {
-          // EXIT stub: only the WINNER's slot draws a colored line to the spine.
-          // If no winner yet, show both so in-progress matches still connect.
-          m.teams?.forEach((teamId, ti) => {
-            const isWinner = m.winner ? teamId === m.winner : true
-            if (!isWinner) return
-            const c = teamById(data.teams, teamId)?.color ?? "#666"
-            f.push({ from: slotKey(m.id, ti), to: fallbackTarget.id, color: c, spine: true, spineX })
-          })
-          // No fromSpine winner exit here — the entry stubs on the target card handle the right-side entry
-        } else {
-          const advancingTeamId =
-            m.winner ??
-            m.teams?.find(t => t && nextRound.matches.some(nm => nm.teams?.includes(t)))
-          const target = findTargetByTeam(nextRound, advancingTeamId) ?? fallbackTarget
-          const winnerColor = teamById(data.teams, advancingTeamId)?.color ?? "#666"
-          f.push({ from: m.id, to: target.id, color: winnerColor })
-        }
-      })
-    })
-
-    // ENTRY stubs INTO R2 and R3 cards from the spine:
-    // Each team slot of spine-fed rounds gets a colored line coming from spine+2 → slot.lx
-    // This mirrors the exit stubs on R1/R2 cards giving "2 lines in, 2 lines out" symmetry
-    ;([1, 2] as number[]).forEach(ri => {
-      const round = ubRounds[ri]
-      if (!round) return
-      const spineX = ri === 1 ? SPINE_X_R1 : SPINE_X_R2
-      round.matches.forEach(m => {
-        m.teams?.forEach((teamId, ti) => {
-          const c = teamById(data.teams, teamId)?.color ?? "#666"
-          // from = the slot itself (gives us pos[from].lx and pos[from].y)
-          // to   = same slot (so b.lx = slot left edge, b.y = slot center Y)
-          // The connector draws: spineX+2 → slot.lx at slot.y
-          f.push({
-            from: slotKey(m.id, ti),
-            to: slotKey(m.id, ti),
-            color: c,
-            fromSpine: true,
-            spineX,
-          })
-        })
-      })
-    })
-
-    lbRounds.forEach((r, ri) => {
-      const nextRound = lbRounds[ri + 1]
-      if (!nextRound) return
-      r.matches.forEach((m, mi) => {
-        const clampedIdx = Math.min(Math.floor(mi / 2), nextRound.matches.length - 1)
-        const advancingTeamId =
-          m.winner ??
-          m.teams?.find(t => t && nextRound.matches.some(nm => nm.teams?.includes(t)))
-        const target =
-          findTargetByTeam(nextRound, advancingTeamId) ??
-          findTargetByTeam(nextRound, m.teams?.[0]) ??
-          findTargetByTeam(nextRound, m.teams?.[1]) ??
-          nextRound.matches[clampedIdx] ??
-          nextRound.matches[0]
-        if (!target) return
-        const winnerTeam = teamById(data.teams, advancingTeamId)
-          ?? teamById(data.teams, m.teams?.[0])
-        f.push({ from: m.id, to: target.id, color: winnerTeam?.color ?? "#666" })
-      })
-    })
-
-    if (ubWinner) {
-      const t = teamById(data.teams, ubWinner.winner)
-      if (t) f.push({ from: ubWinner.id, to: data.grandFinal.id, color: t.color, toGF: "ub" })
-    }
-    if (lbWinner) {
-      const t = teamById(data.teams, lbWinner.winner)
-      if (t) f.push({ from: lbWinner.id, to: data.grandFinal.id, color: t.color, toGF: "lb" })
-    }
-
-    const championMatches = new Set(
-      [...ubRounds, ...lbRounds].flatMap(round => round.matches)
-        .filter(match => match.winner === data.grandFinal.winner)
-        .map(match => match.id),
-    )
-    return f.map(flow =>
-      championMatches.has(flow.from.split("::slot::")[0])
-        ? { ...flow, color: GOLD }
-        : flow,
-    )
-  }, [data, ubRounds, lbRounds, ubWinner, lbWinner, SPINE_X_R1, SPINE_X_R2])
+  // Highlighted lines are drawn last so they sit on top.
+  const lines = layout
+    ? [...layout.lines].sort((a, b) => Number(a.teamId === active) - Number(b.teamId === active))
+    : []
 
   return (
-    <div ref={viewportRef} role="region" aria-label="Season 3 playoff bracket"
-      tabIndex={scrollMode ? 0 : undefined}
-      className={`relative flex flex-1 min-h-0 min-w-0 w-full ${scrollMode ? "items-start justify-start overflow-auto overscroll-contain" : "items-center justify-center overflow-hidden"}`}
-      style={{ padding: scrollMode ? "76px 12px 64px" : undefined, boxSizing: "border-box" }}>
+    <div className="s3" role="region" aria-label="Season 3 playoff bracket">
+      <style>{CSS}</style>
 
-      {/* Main bracket card */}
-      <div ref={frameRef} style={{ position: scrollMode ? "relative" : "absolute",
-        left: scrollMode ? "auto" : "50%", top: scrollMode ? "auto" : "50%",
-        width: TOTAL_W + 36, maxWidth: "none", flexShrink: 0,
-        border: BRACKET_THEME.frameBorder, borderRadius: 16,
-        background: BRACKET_THEME.frameBackground, boxShadow: BRACKET_THEME.frameShadow, overflow: "visible",
-        transform: scrollMode ? "none" : `translate(-50%, -50%) scale(${scale})`, transformOrigin: "center center" }}>
-
-        {/* Title */}
-        <div className="flex items-center justify-center py-3 border-b border-cyan-100/20 px-4"
-          style={scrollMode ? { position: "sticky", left: 0, width: "calc(100vw - 48px)", zIndex: 25, background: "rgba(6,14,33,0.98)" } : undefined}>
-          <span className="text-xl font-black tracking-[0.28em] uppercase"
-            style={{ color: BRACKET_THEME.accent, textShadow: `0 0 12px ${BRACKET_THEME.accentGlow}` }}>SEASON-Ⅲ (Playoff)</span>
-        </div>
-
-        {/* Seeding note */}
-        <div className="mx-4 mt-3 flex items-start gap-2 px-4 py-2.5" style={{
-          ...(scrollMode ? { position: "sticky", left: 0, width: "calc(100vw - 72px)", zIndex: 25 } : {}),
-          background: "rgba(245,197,66,0.14)",
-          border: "1px solid rgba(245,197,66,0.5)",
-          borderRadius: 8,
-          boxShadow: "0 0 14px rgba(245,197,66,0.12)",
-        }}>
-          <span className="text-[11px] font-black shrink-0" style={{ color: GOLD }}>⚠ SEEDING NOTE</span>
-          <p className="text-[11px] leading-relaxed" style={{ color: "#f0ede6" }}>
-            Upper Bracket Round 2 &amp; 3 aren't fixed bracket slots — whichever Round 1/2 series
-            finishes first claims the next open Round 2/3 match, so winners are
-            paired by completion order rather than their original bracket position.
-          </p>
-        </div>
-
-        <div className="overflow-visible p-4">
-          <div className="bracket-root-s3 relative" style={{ width: TOTAL_W, height: TOTAL_H }}>
-            <ConnectorsS3 pos={pos} flows={flows} />
-
-            {/* ── Upper Bracket Panel ── */}
-            <div style={{ position: "absolute", top: 8, left: 0, width: UB_PANEL_W, height: UB_PANEL_H,
-              border: BRACKET_THEME.panelBorder, borderRadius: 10, background: BRACKET_THEME.panelBackground }}>
-              <p className="text-lg font-bold text-slate-100 uppercase tracking-widest text-center mt-2">UPPER BRACKET (BO1)</p>
-            </div>
-
-            {ubRounds.map((r, ri) => {
-              const cache = new Map<string, number>()
-              return (
-                <div key={r.id} style={{ position: "absolute", left: ubRoundLeft(ri), top: UB_CONTENT_TOP }}>
-                  <p className="text-base text-center text-slate-100 tracking-wider uppercase mb-1.5" style={{ width: CARD_W }}>{r.label}</p>
-                  <div style={{ position: "relative", width: CARD_W, height: ubMaxMatches * STACK + CARD_H }}>
-                    {r.matches.map((m, mi) => (
-                      <div key={m.id} style={{ position: "absolute", top: getMatchY(ri, mi, ubRounds, cache, UB_FLAT_ROUNDS) }}>
-                        <MatchNode id={m.id} teams={m.teams?.map(t => teamById(data.teams, t)) ?? [null, null]}
-                          winner={m.winner} register={register} cardH={CARD_H} visualW={CARD_W}
-                          dqTeamId={m.dqTeamId} games={m.games} note={m.note} allTeams={data.teams} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-
-            {/* ── Lower Bracket Panel ── */}
-            <div style={{ position: "absolute", top: LB_TOP, left: 0, width: LB_PANEL_W, height: LB_PANEL_H,
-              border: BRACKET_THEME.panelBorder, borderRadius: 10, background: BRACKET_THEME.panelBackground }}>
-              <p className="text-lg font-bold text-slate-100 uppercase tracking-widest text-center mt-2">LOWER BRACKET (BO1)</p>
-            </div>
-
-            {lbRounds.map((r, ri) => {
-              const cache = new Map<string, number>()
-              return (
-                <div key={r.id} style={{ position: "absolute", left: lbRoundLeft(ri), top: LB_CONTENT_TOP }}>
-                  <p className="text-base text-center text-slate-100 tracking-wider uppercase mb-1.5" style={{ width: CARD_W }}>{r.label}</p>
-                  <div style={{ position: "relative", width: CARD_W, height: lbMaxMatches * LB_STACK + CARD_H }}>
-                    {r.matches.map((m, mi) => (
-                      <div key={m.id} style={{ position: "absolute", top: getMatchY(ri, mi, lbRounds, cache, undefined, LB_STACK) }}>
-                        <MatchNode id={m.id} teams={m.teams?.map(t => teamById(data.teams, t)) ?? [null, null]}
-                          winner={m.winner} register={register} cardH={CARD_H} visualW={CARD_W}
-                          dqTeamId={m.dqTeamId} games={m.games} note={m.note} allTeams={data.teams} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-
-            {/* ── Grand Final Panel ── */}
-            <div style={{ position: "absolute", top: GF_PANEL_TOP, left: GF_PANEL_X,
-              width: GF_PANEL_W, height: GF_PANEL_H,
-              border: "1px solid rgba(245,197,66,0.25)", borderRadius: 12,
-              background: "rgba(245,197,66,0.012)", boxShadow: "0 0 12px rgba(245,197,66,0.07)" }}>
-              <p className="text-lg font-bold text-center uppercase tracking-widest mt-2" style={{ color: GOLD }}>GRAND FINAL (BO3)</p>
-            </div>
-
-            {/* Grand Final Card */}
-            <AnimatePresence>
-              <motion.div key="gf"
-                initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-                style={{ position: "absolute", left: GF_CARD_LEFT, top: GF_CARD_TOP, zIndex: 30 }}>
-                <div className="absolute rounded-full pointer-events-none" style={{
-                  width: GF_CARD_W * 2, height: GF_CARD_W * 2,
-                  left: -GF_CARD_W * 0.5, top: -GF_CARD_W * 0.5,
-                  background: "radial-gradient(circle,rgba(245,197,66,0.08) 0%,transparent 70%)" }} />
-                <MatchNode id={data.grandFinal.id} isGrandFinal
-                  teams={data.grandFinal.teams?.map(t => teamById(data.teams, t)) ?? [null, null]}
-                  winner={data.grandFinal.winner} register={register}
-                  cardH={GF_CARD_H} visualW={GF_CARD_W}
-                  games={data.grandFinal.games} allTeams={data.teams} />
-              </motion.div>
-            </AnimatePresence>
-
-          </div>
+      <div className="s3-head">
+        <h2 className="s3-title">SEASON III PLAYOFF</h2>
+        <div className="s3-tabs">
+          {([["full", "Full"], ["upper", "Upper"], ["lower", "Lower"]] as const).map(([id, label]) => (
+            <button key={id} type="button" className="s3-tab" aria-pressed={view === id}
+              onClick={() => { setView(id); setActive(null) }}>{label}</button>
+          ))}
         </div>
       </div>
+
+      <div ref={bodyRef} className="s3-body">
+        <div className="s3-scroll">
+          {layout && (
+            <div className="s3-stage" style={{ width: layout.stageW, height: layout.stageH }}>
+              <svg className="s3-lines" width={layout.stageW} height={layout.stageH}>
+                {lines.map(l => {
+                  const on = !!active && l.teamId === active
+                  return (
+                    <path key={l.key} d={l.d} fill="none"
+                      stroke={on ? activeColor : l.gold ? "#f5c542" : "#4a5d7c"}
+                      strokeWidth={on ? 4 : 2} opacity={active && !on ? 0.35 : 1} />
+                  )
+                })}
+              </svg>
+
+              {layout.titles.map(t => (
+                <div key={t.key} className="s3-section" style={{ left: layout.offsetX, top: t.y }}>
+                  {t.text}
+                  {t.hint && <span className="s3-hint">{t.hint}</span>}
+                </div>
+              ))}
+              {layout.labels.map(l => (
+                <div key={l.key} className="s3-label" style={{ left: l.x, top: l.y, width: layout.cardW }}>{l.text}</div>
+              ))}
+              {layout.boxes.map(b => (
+                <MatchCard key={`${view}-${b.match.id}-${b.x}`} box={b} teams={data.teams}
+                  active={active} onHover={setActive} onOpen={setSelected} />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {selected && <MatchDialog match={selected} teams={data.teams} onClose={closeDialog} />}
     </div>
   )
 }
