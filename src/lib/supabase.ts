@@ -5,20 +5,20 @@ import { DATABASE_CONFIG } from '../utils'
 const supabaseUrl = DATABASE_CONFIG.supabaseUrl
 const supabaseAnonKey = DATABASE_CONFIG.supabaseAnonKey
 
+const createSupabaseClient = () => createClient(supabaseUrl, supabaseAnonKey)
+type SupabaseClientInstance = ReturnType<typeof createSupabaseClient>
+
 // Use a global singleton to avoid creating multiple GoTrueClient instances
 // (which causes the runtime warning when HMR or multiple imports occur).
 declare global {
-  // Allow attaching to globalThis in TS
-  interface Window { __supabase?: ReturnType<typeof createClient> }
-  var __supabase: ReturnType<typeof createClient> | undefined
+  var __supabase: SupabaseClientInstance | undefined
 }
 
-const _global = (typeof globalThis !== 'undefined' ? globalThis : window) as any;
-if (!_global.__supabase) {
-  _global.__supabase = createClient(supabaseUrl, supabaseAnonKey)
+if (!globalThis.__supabase) {
+  globalThis.__supabase = createSupabaseClient()
 }
 
-export const supabase = _global.__supabase as ReturnType<typeof createClient>
+export const supabase = globalThis.__supabase
 
 // Database types for TypeScript
 export interface Player {

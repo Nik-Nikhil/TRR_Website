@@ -33,3 +33,6 @@ enable_signup = true
 
 [functions.steam-auth]
 verify_jwt = false
+
+[functions.match-data]
+verify_jwt = false

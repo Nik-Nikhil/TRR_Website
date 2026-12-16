@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { User, Lock, Mail, Shield, Save, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -15,17 +15,83 @@ interface AdminProfile {
   avatarUrl?: string;
 }
 
+interface AdminSession {
+  username: string;
+  displayName?: string;
+  email?: string;
+  bio?: string;
+  role?: string;
+  avatarUrl?: string;
+  loginTime?: string;
+  [key: string]: unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isAdminSession(value: unknown): value is AdminSession {
+  return isRecord(value)
+    && typeof value.username === 'string'
+    && (value.displayName === undefined || typeof value.displayName === 'string')
+    && (value.email === undefined || typeof value.email === 'string')
+    && (value.bio === undefined || typeof value.bio === 'string')
+    && (value.role === undefined || typeof value.role === 'string')
+    && (value.avatarUrl === undefined || typeof value.avatarUrl === 'string');
+}
+
+function readAdminProfile(): AdminProfile | null {
+  const superAdminSession = localStorage.getItem('superAdminSession');
+  let session: AdminSession | null = null;
+
+  if (superAdminSession) {
+    try {
+      const parsed: unknown = JSON.parse(superAdminSession);
+      if (isAdminSession(parsed)) {
+        const username = parsed.username;
+        session = {
+          ...parsed,
+          username,
+          displayName: username === 'reyuk' ? 'Reyuk' :
+            username === 'nikhil' ? 'N1KHIL' :
+            username,
+          email: '',
+          bio: '',
+          role: parsed.role || 'Super Admin',
+          avatarUrl: username === 'reyuk' ? '/avatars/admins/Reyuk.png' :
+            username === 'nikhil' ? '/avatars/admins/Nikhil.jpg' :
+            '',
+        };
+      }
+    } catch (error) {
+      console.error('Error parsing super admin session:', error);
+    }
+  }
+
+  session ??= AuthService.getCurrentAdminSession();
+  if (!session) return null;
+
+  return {
+    username: session.username,
+    displayName: session.displayName || session.username,
+    email: session.email || '',
+    bio: session.bio || '',
+    role: session.role || 'admin',
+    avatarUrl: session.avatarUrl || '',
+  };
+}
+
 export const AdminSettings = () => {
   const { confirm, alert, ModalComponent } = useModal();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  const [currentAdmin, setCurrentAdmin] = useState<AdminProfile | null>(null);
+  const [currentAdmin, setCurrentAdmin] = useState<AdminProfile | null>(readAdminProfile);
   
   // Profile fields
-  const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
-  const [bio, setBio] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
+  const [displayName, setDisplayName] = useState(currentAdmin?.displayName || '');
+  const [email, setEmail] = useState(currentAdmin?.email || '');
+  const [bio, setBio] = useState(currentAdmin?.bio || '');
+  const [avatarUrl, setAvatarUrl] = useState(currentAdmin?.avatarUrl || '');
   
   // Password fields
   const [currentPassword, setCurrentPassword] = useState('');
@@ -34,58 +100,16 @@ export const AdminSettings = () => {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const hasSymbol = /[^A-Za-z0-9\s]/.test(newPassword);
 
-  useEffect(() => {
-    loadAdminProfile();
+  const loadAdminProfile = useCallback(() => {
+    const profile = readAdminProfile();
+    setCurrentAdmin(profile);
+    setDisplayName(profile?.displayName || '');
+    setEmail(profile?.email || '');
+    setBio(profile?.bio || '');
+    setAvatarUrl(profile?.avatarUrl || '');
   }, []);
-
-  const loadAdminProfile = () => {
-    // Check for super admin session first, then regular admin session
-    const superAdminSession = localStorage.getItem('superAdminSession');
-    let session: any = null;
-    
-    if (superAdminSession) {
-      try {
-        const superAdmin = JSON.parse(superAdminSession);
-        // Convert super admin session to admin profile format
-        session = {
-          username: superAdmin.username,
-          displayName: superAdmin.username === 'reyuk' ? 'Reyuk' : 
-                      superAdmin.username === 'nikhil' ? 'N1KHIL' : 
-                      superAdmin.username,
-          email: '',
-          bio: '',
-          role: superAdmin.role || 'Super Admin',
-          avatarUrl: superAdmin.username === 'reyuk' ? '/avatars/admins/Reyuk.png' :
-                    superAdmin.username === 'nikhil' ? '/avatars/admins/Nikhil.jpg' :
-                    ''
-        };
-      } catch (error) {
-        console.error('Error parsing super admin session:', error);
-      }
-    }
-    
-    // If no super admin session, check for regular admin session
-    if (!session) {
-      session = AuthService.getCurrentAdminSession();
-    }
-    
-    if (session) {
-      setCurrentAdmin({
-        username: session.username,
-        displayName: session.displayName || session.username,
-        email: session.email || '',
-        bio: session.bio || '',
-        role: session.role || 'admin',
-        avatarUrl: session.avatarUrl || ''
-      });
-      
-      setDisplayName(session.displayName || session.username);
-      setEmail(session.email || '');
-      setBio(session.bio || '');
-      setAvatarUrl(session.avatarUrl || '');
-    }
-  };
 
   const handleUpdateProfile = async () => {
     const confirmed = await confirm(
@@ -99,13 +123,16 @@ export const AdminSettings = () => {
 
     // Check for super admin session first
     const superAdminSession = localStorage.getItem('superAdminSession');
-    let session: any = null;
+    let session: AdminSession | null = null;
     let isSuperAdmin = false;
     
     if (superAdminSession) {
       try {
-        session = JSON.parse(superAdminSession);
-        isSuperAdmin = true;
+        const parsed: unknown = JSON.parse(superAdminSession);
+        if (isAdminSession(parsed)) {
+          session = parsed;
+          isSuperAdmin = true;
+        }
       } catch (error) {
         console.error('Error parsing super admin session:', error);
       }
@@ -140,9 +167,10 @@ export const AdminSettings = () => {
         localStorage.setItem('adminSession', JSON.stringify(updatedSession));
         
         // Update in admins list
-        const admins = JSON.parse(localStorage.getItem('admins') || '[]');
-        const updatedAdmins = admins.map((admin: any) => 
-          admin.username === session.username 
+        const storedAdmins: unknown = JSON.parse(localStorage.getItem('admins') || '[]');
+        const admins = Array.isArray(storedAdmins) ? storedAdmins : [];
+        const updatedAdmins = admins.map((admin: unknown) =>
+          isRecord(admin) && admin.username === session.username
             ? { ...admin, displayName, email, bio, avatarUrl }
             : admin
         );
@@ -181,7 +209,7 @@ export const AdminSettings = () => {
     }
 
     // Check for symbol
-    if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(newPassword)) {
+    if (!hasSymbol) {
       await alert('Password must contain at least one symbol (!@#$%^&* etc.)', 'Invalid Password', 'warning');
       return;
     }
@@ -204,11 +232,17 @@ export const AdminSettings = () => {
     const superAdminSession = localStorage.getItem('superAdminSession');
     const adminSession = AuthService.getCurrentAdminSession();
     
-    let session: any;
+    let session: AdminSession;
     let userType: 'admin' | 'superadmin' = 'admin';
     
     if (superAdminSession) {
-      session = JSON.parse(superAdminSession);
+      const parsed: unknown = JSON.parse(superAdminSession);
+      if (!isAdminSession(parsed)) {
+        await alert('Session is invalid. Please log in again.', 'Error', 'warning');
+        setLoading(false);
+        return;
+      }
+      session = parsed;
       userType = 'superadmin';
     } else if (adminSession) {
       session = adminSession;
@@ -275,10 +309,10 @@ export const AdminSettings = () => {
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-br from-purple-900/40 to-indigo-900/40 backdrop-blur-xl border border-purple-500/30 rounded-2xl p-6 shadow-2xl"
+          className="bg-linear-to-brrom-purple-900/40 to-indigo-900/40 backdrop-blur-xl border border-purple-500/30 rounded-2xl p-6 shadow-2xl"
         >
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-12 h-12 bg-gradient-to-br from-purple-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
+            <div className="w-12 h-12 bg-linear-to-br from-purple-500 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg">
               <User className="w-6 h-6 text-white" />
             </div>
             <div>
@@ -378,7 +412,7 @@ export const AdminSettings = () => {
             <button
               onClick={handleUpdateProfile}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:from-gray-600 disabled:to-gray-700 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg"
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-linear-to-rrom-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:from-gray-600 disabled:to-gray-700 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg"
             >
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
               Save Profile
@@ -391,10 +425,10 @@ export const AdminSettings = () => {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
-          className="bg-gradient-to-br from-red-900/40 to-rose-900/40 backdrop-blur-xl border border-red-500/30 rounded-2xl p-6 shadow-2xl"
+          className="bg-linear-to-br from-red-900/40 to-rose-900/40 backdrop-blur-xl border border-red-500/30 rounded-2xl p-6 shadow-2xl"
         >
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-12 h-12 bg-gradient-to-br from-red-500 to-rose-600 rounded-xl flex items-center justify-center shadow-lg">
+            <div className="w-12 h-12 bg-linear-to-br from-red-500 to-rose-600 rounded-xl flex items-center justify-center shadow-lg">
               <Lock className="w-6 h-6 text-white" />
             </div>
             <div>
@@ -492,8 +526,8 @@ export const AdminSettings = () => {
                 <li className={/[0-9]/.test(newPassword) ? 'text-green-400' : ''}>
                   {/[0-9]/.test(newPassword) ? '✓' : '•'} At least one number (0-9)
                 </li>
-                <li className={/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(newPassword) ? 'text-green-400' : ''}>
-                  {/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(newPassword) ? '✓' : '•'} At least one symbol (!@#$%^&* etc.)
+                <li className={hasSymbol ? 'text-green-400' : ''}>
+                  {hasSymbol ? '✓' : '•'} At least one symbol (!@#$%^&* etc.)
                 </li>
                 <li className={newPassword && newPassword === confirmPassword ? 'text-green-400' : ''}>
                   {newPassword && newPassword === confirmPassword ? '✓' : '•'} Passwords match
@@ -505,7 +539,7 @@ export const AdminSettings = () => {
             <button
               onClick={handleChangePassword}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 disabled:from-gray-600 disabled:to-gray-700 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg"
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-linear-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 disabled:from-gray-600 disabled:to-gray-700 text-white font-semibold rounded-xl transition-all duration-300 shadow-lg"
             >
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Lock className="w-5 h-5" />}
               Change Password

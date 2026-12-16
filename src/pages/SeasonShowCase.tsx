@@ -11,6 +11,7 @@ import {
   season5Teams,
 } from "../data/teams";
 import Season6Standings from "./Seasons/Season6Standing";
+import ShardBackdrop from "../components/3d/ShardBackdrop";
 
 /* --------- Stronger types --------- */
 type Player = { nickname?: string; gold?: number };
@@ -196,7 +197,7 @@ function SeasonCard<T extends SeasonItem>({
               {title || `Season ${seasonNumber}`}
             </h3>
             <div className="flex items-center gap-2 mt-1">
-              <span className="text-[0.6rem] sm:text-[0.65rem] font-semibold uppercase tracking-[0.1em]" style={{ color: "rgba(245,197,66,0.6)" }}>
+              <span className="text-[0.6rem] sm:text-[0.65rem] font-semibold uppercase tracking-widest" style={{ color: "rgba(245,197,66,0.6)" }}>
                 {ordered.length} Teams
               </span>
             </div>
@@ -227,8 +228,8 @@ function SeasonCard<T extends SeasonItem>({
                   <th className="text-left py-2 pl-3 sm:pl-4 text-[0.58rem] sm:text-[0.62rem] uppercase tracking-[0.16em] font-bold" style={{ color: "#f5c542" }}>Captain</th>
                   <th className="text-left py-2 text-[0.58rem] sm:text-[0.62rem] uppercase tracking-[0.16em] font-bold" style={{ color: "#f5c542" }}>Team</th>
                   <th className="py-2 text-center w-[42px] sm:w-[52px]" />
-                  <th className="py-2 text-right text-[0.58rem] sm:text-[0.62rem] uppercase tracking-[0.1em] font-bold" style={{ color: "#f5c542" }}>Avg MMR</th>
-                  <th className="py-2 pr-3 sm:pr-4 text-right text-[0.58rem] sm:text-[0.62rem] uppercase tracking-[0.1em] font-bold" style={{ color: "#f5c542" }}>Gold</th>
+                  <th className="py-2 text-right text-[0.58rem] sm:text-[0.62rem] uppercase tracking-widest font-bold" style={{ color: "#f5c542" }}>Avg MMR</th>
+                  <th className="py-2 pr-3 sm:pr-4 text-right text-[0.58rem] sm:text-[0.62rem] uppercase tracking-widest font-bold" style={{ color: "#f5c542" }}>Gold</th>
                 </tr>
               </thead>
 
@@ -276,7 +277,7 @@ function SeasonCard<T extends SeasonItem>({
                         <td className="pl-3 sm:pl-4">
                           <div className="flex items-center gap-1.5 sm:gap-2 font-semibold min-w-0">
                             <span className="h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full shrink-0" style={{ backgroundColor: team.logoColor || '#334' }} />
-                            <span className="px-1.5 sm:px-2 py-0.5 rounded-full bg-white/6 text-[0.6rem] sm:text-[0.66rem] uppercase tracking-widest sm:tracking-[0.1em] truncate" style={{ maxWidth: '110px' }}>
+                            <span className="px-1.5 sm:px-2 py-0.5 rounded-full bg-white/6 text-[0.6rem] sm:text-[0.66rem] uppercase tracking-widest truncate" style={{ maxWidth: '110px' }}>
                               {captain}
                             </span>
                           </div>
@@ -411,6 +412,13 @@ export default function SeasonShowCase() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
+  const scrollToIndex = (index: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const width = el.clientWidth;
+    el.scrollTo({ left: width * index, behavior: 'smooth' });
+  };
+
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
@@ -432,13 +440,6 @@ export default function SeasonShowCase() {
     if (idx !== activeIndex) setActiveIndex(idx);
   };
 
-  const scrollToIndex = (index: number) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const width = el.clientWidth;
-    el.scrollTo({ left: width * index, behavior: 'smooth' });
-  };
-
   return (
     <main
       className="seasons-page overflow-hidden relative"
@@ -450,7 +451,7 @@ export default function SeasonShowCase() {
         flexDirection: "column",
       }}
     >
-      <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: "url('/bg_19.jpg')" }} />
+      <ShardBackdrop src="/bg_19.jpg" />
 
       <div className="relative z-10 flex flex-col flex-1 min-h-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full flex flex-col flex-1 min-h-0">

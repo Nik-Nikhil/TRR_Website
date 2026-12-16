@@ -107,7 +107,7 @@ export default function PlayerLogin() {
     <div className="min-h-screen" style={{ paddingTop: '64px', background: 'rgba(5,7,10)', fontFamily: 'Poppins, sans-serif' }}>
       {/* Background — map at visible opacity */}
       <div className="fixed inset-0 z-0">
-        <img src="/map2.jpg" alt="" className="w-full h-full object-cover object-center" style={{ opacity: 0.45 }} />
+        <img src="/bg5.webp" alt="" className="w-full h-full object-cover object-center" style={{ opacity: 0.45 }} />
         <div className="absolute inset-0" style={{ background: 'linear-gradient(105deg, rgba(5,7,10,0.92) 0%, rgba(5,7,10,0.55) 50%, rgba(5,7,10,0.88) 100%)' }} />
       </div>
 

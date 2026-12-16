@@ -11,14 +11,14 @@
  *   1. Log in at https://api.stratz.com/graphiql
  *   2. Paste the match query (ask if you need it again) with the matchId variable
  *   3. Run it, then copy the ENTIRE response JSON (the { "data": { "match": {...} } } object)
- *   4. Save it to a file, e.g. match.json
+ *   4. Save it to a file, e.g. scripts/match.json
  *   5. Run:
  *      node scripts/fill-game-from-json.mjs <MATCH_ID> <path-to-match.json> [GAME_NUMBER]
  *
  * Examples:
- *   Playoff:      node scripts/fill-game-from-json.mjs UB_R1_M1 match.json
- *   Group Stage:  node scripts/fill-game-from-json.mjs GROUP_A_SERIES1_0 match.json 2
- *   Tiebreaker:   node scripts/fill-game-from-json.mjs TIEBREAKER_A_0 match.json
+ *   Playoff:      node scripts/fill-game-from-json.mjs UB_R1_M1 scripts/match.json
+ *   Group Stage:  node scripts/fill-game-from-json.mjs GROUP_A_SERIES1_0 scripts/match.json 2
+ *   Tiebreaker:   node scripts/fill-game-from-json.mjs TIEBREAKER_A_0 scripts/match.json
  *
  * Flags:
  *   --dire-first   Treat the second team in the match as Radiant (only used
@@ -44,9 +44,9 @@ const [matchId, jsonPath, gameNumberArg] = args;
 if (!matchId || !jsonPath) {
   console.error(
     "\nUsage: node scripts/fill-game-from-json.mjs <MATCH_ID> <path-to-response.json> [GAME_NUMBER] [--dire-first]\n" +
-    "  Playoff:      node scripts/fill-game-from-json.mjs UB_R1_M1 match.json\n" +
-    "  Group Stage:  node scripts/fill-game-from-json.mjs GROUP_A_SERIES1_0 match.json 2\n" +
-    "  Tiebreaker:   node scripts/fill-game-from-json.mjs TIEBREAKER_A_0 match.json\n\n" +
+    "  Playoff:      node scripts/fill-game-from-json.mjs UB_R1_M1 scripts/match.json\n" +
+    "  Group Stage:  node scripts/fill-game-from-json.mjs GROUP_A_SERIES1_0 scripts/match.json 2\n" +
+    "  Tiebreaker:   node scripts/fill-game-from-json.mjs TIEBREAKER_A_0 scripts/match.json\n\n" +
     "Get the JSON by running the match query at https://api.stratz.com/graphiql\n" +
     "in your browser (logged in) and saving the full response to a file.\n"
   );

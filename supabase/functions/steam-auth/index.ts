@@ -5,7 +5,8 @@ const STEAM_OPENID_URL = 'https://steamcommunity.com/openid/login'
 const STEAM_API_BASE = 'https://api.steampowered.com'
 
 const STEAM_API_KEY = Deno.env.get('STEAM_API_KEY') ?? ''
-const SITE_URL = Deno.env.get('SITE_URL') ?? 'https://www.trresports.in'
+// Temporary public origin while the production domain is being configured.
+const SITE_URL = 'https://trresports.vercel.app'
 const PROJECT_URL = Deno.env.get('SUPABASE_URL') ?? 'https://qcsdshznxhhwtxdecako.supabase.co'
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SERVICE_ROLE_KEY') ?? ''
 
@@ -13,7 +14,7 @@ const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('S
 const CALLBACK_URL = `${SITE_URL}/steam-callback`
 
 const CORS = {
-  'Access-Control-Allow-Origin': 'https://www.trresports.in',
+  'Access-Control-Allow-Origin': SITE_URL,
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Max-Age': '86400',
@@ -42,29 +43,6 @@ Deno.serve(async (req: Request) => {
     return Response.redirect(`${STEAM_OPENID_URL}?${params}`, 302)
   }
 
-  // ── UPSERT: GET request with steamId, no CORS preflight ──────────
-  if (action === 'upsert') {
-    const steamId = url.searchParams.get('steamId') ?? ''
-    console.log('[upsert] steamId=' + steamId)
-    if (!steamId || !/^\d{17}$/.test(steamId)) {
-      return json({ error: 'Invalid steamId: ' + steamId }, 400)
-    }
-    try {
-      const profile = await fetchSteamProfile(steamId)
-      if (!profile) return json({ error: 'Could not fetch Steam profile' }, 500)
-      if (!SERVICE_KEY) return json({ error: 'Missing service key' }, 500)
-      const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2')
-      const supabase = createClient(PROJECT_URL, SERVICE_KEY)
-      const player = await upsertPlayer(supabase, steamId, profile)
-      if (!player) return json({ error: 'Database error' }, 500)
-      return json({ playerId: player.id, nickname: player.nickname, avatarUrl: player.avatar_url ?? '', isNewAccount: player.is_new })
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error('[upsert] ERROR: ' + msg)
-      return json({ error: 'Internal error: ' + msg }, 500)
-    }
-  }
-
   // ── VERIFY: POST from frontend ────────────────────────────────────
   if (action === 'verify' && req.method === 'POST') {
     console.log('[verify] received')
@@ -74,15 +52,28 @@ Deno.serve(async (req: Request) => {
       const params = new URLSearchParams(body.params ?? {})
       console.log('[verify] mode=' + params.get('openid.mode') + ' claimed_id=' + params.get('openid.claimed_id'))
 
-      // 1. Verify with Steam
+      if (params.get('openid.mode') !== 'id_res') {
+        return json({ error: 'Invalid Steam OpenID response' }, 400)
+      }
+
+      const returnTo = params.get('openid.return_to') ?? ''
+      if (returnTo !== CALLBACK_URL) {
+        return json({ error: 'Steam callback URL did not match' }, 400)
+      }
+
+      const claimedId = params.get('openid.claimed_id') ?? ''
+      const identity = params.get('openid.identity') ?? ''
+      const steamIdMatch = /^https:\/\/steamcommunity\.com\/openid\/id\/(\d{17})$/.exec(claimedId)
+      if (!steamIdMatch || identity !== claimedId) {
+        return json({ error: 'Invalid Steam identity' }, 400)
+      }
+
+      // Verify the signed OpenID response with Steam before using its identity.
       const verified = await verifySteamOpenID(params)
       console.log('[verify] verified=' + verified)
       if (!verified) return json({ error: 'Steam verification failed' }, 400)
 
-      // 2. Extract SteamID64
-      const claimedId = params.get('openid.claimed_id') ?? ''
-      const steamId = claimedId.split('/').pop() ?? ''
-      if (!steamId || !/^\d{17}$/.test(steamId)) return json({ error: 'Invalid Steam ID: ' + steamId }, 400)
+      const steamId = steamIdMatch[1]
       console.log('[verify] steamId=' + steamId)
 
       // 3. Fetch Steam profile
@@ -113,7 +104,7 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  return json({ ok: true, SITE_URL, CALLBACK_URL, HAS_KEY: !!SERVICE_KEY })
+  return json({ error: 'Not found' }, 404)
 })
 
 function json(data: unknown, status = 200) {

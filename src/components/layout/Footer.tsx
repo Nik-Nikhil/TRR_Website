@@ -1,11 +1,9 @@
 import { useAppSelector } from "../../store/hook";
 
-// 1. Define Props for TypeScript
 interface InstagramIconProps {
   className?: string;
 }
 
-// 2. Fixed SVG component (removed hardcoded width/height)
 function InstagramIcon({ className }: InstagramIconProps) {
   return (
     <svg
@@ -13,6 +11,7 @@ function InstagramIcon({ className }: InstagramIconProps) {
       viewBox="0 0 448 512"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      aria-hidden
     >
       <defs>
         <linearGradient id="footer-ig-gradient" x1="0" y1="0" x2="1" y2="1">
@@ -29,88 +28,76 @@ function InstagramIcon({ className }: InstagramIconProps) {
   );
 }
 
+/*
+ * The footer is a fixed 64px (h-16), exactly like the navbar, and uses the same
+ * container and gutters. Icons sit centered with the copyright line below them.
+ */
 export default function Footer() {
-  // Was: `const year = primaryTournament.year;` importing the mock file directly.
-  // Now reads from the store, so Footer stays correct if/when tournament data
+  // Reads from the store, so Footer stays correct if tournament data
   // starts coming from a real fetch instead of the mock.
   const year = useAppSelector((s) => s.tournament.current.year);
 
-  // 3. Simplified social links - render ONE icon with responsive classes
+  // `glow` is the brand-colored halo shown on hover.
   const socialLinks = [
     {
       to: "https://www.instagram.com/theroshanrumble/",
+      label: "Instagram",
+      glow: "group-hover:drop-shadow-[0_0_10px_rgba(236,72,153,0.75)]",
       icon: <InstagramIcon className="w-4.5 h-4.5 sm:w-5 sm:h-5 md:w-5.5 md:h-5.5" />,
-      label: "Instagram"
     },
     {
       to: "https://www.youtube.com/@TheRoshanRumble",
-      icon: (
-        <img
-          src="/assets/youtubeIcon.png"
-          alt="YouTube"
-          className="w-5 h-5 sm:w-5.5 sm:h-5.5 md:w-6 md:h-6"
-        />
-      ),
-      label: "YouTube"
+      label: "YouTube",
+      glow: "group-hover:drop-shadow-[0_0_10px_rgba(248,113,113,0.75)]",
+      icon: <img src="/assets/youtubeIcon.png" alt="" className="w-5 h-5 sm:w-5.5 sm:h-5.5 md:w-6 md:h-6" />,
     },
     {
       to: "https://www.twitch.tv/theroshanrumble",
-      icon: (
-        <img
-          src="/assets/twitchIcon.png"
-          alt="Twitch"
-          className="w-4 h-4 sm:w-4.5 sm:h-4.5 md:w-5 md:h-5"
-        />
-      ),
-      label: "Twitch"
+      label: "Twitch",
+      glow: "group-hover:drop-shadow-[0_0_10px_rgba(168,85,247,0.75)]",
+      icon: <img src="/assets/twitchIcon.png" alt="" className="w-4 h-4 sm:w-4.5 sm:h-4.5 md:w-5 md:h-5" />,
     },
     {
       to: "https://discord.gg/jreebd9Rzc",
-      icon: (
-        <img
-          src="/assets/discordIcon.png"
-          alt="Discord"
-          className="w-5 h-5 sm:w-5.5 sm:h-5.5 md:w-6 md:h-6"
-        />
-      ),
-      label: "Discord"
+      label: "Discord",
+      glow: "group-hover:drop-shadow-[0_0_10px_rgba(129,140,248,0.75)]",
+      icon: <img src="/assets/discordIcon.png" alt="" className="w-5 h-5 sm:w-5.5 sm:h-5.5 md:w-6 md:h-6" />,
     },
   ];
 
   return (
     <footer
-      className="relative overflow-hidden border-t border-[rgba(192,192,192,0.15)]"
+      className="relative h-16 w-full overflow-hidden"
       style={{
-        background: '#0a0c10',
-        marginTop: '0',
-        paddingTop: '0',
-        boxShadow: '0 -1px 0 rgba(255,255,255,0.06)',
+        background: "linear-gradient(to top, rgba(10,8,5,0.97), rgba(5,6,9,0.95))",
+        boxShadow: "0 -14px 40px rgba(0,0,0,0.5)",
       }}
     >
+      {/* gold hairline, same as the navbar's, but on top */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-amber-300/50 to-transparent"
+      />
 
-      <div className="relative z-10 w-full max-w-[880px] mx-auto px-4 py-3 sm:py-4 flex flex-col items-center gap-2 sm:gap-2.5 text-center">
-        <div className="flex items-center justify-center gap-5 sm:gap-6 md:gap-8">
-          {socialLinks.map((item, index) => (
+      <div className="relative h-full w-full max-w-[1920px] mx-auto px-3 sm:px-4 lg:px-8 flex flex-col items-center justify-center gap-1.5 text-center">
+        {/* Socials, always in full color */}
+        <nav aria-label="Social links" className="flex items-center justify-center gap-5 sm:gap-6 md:gap-7">
+          {socialLinks.map((item) => (
             <a
-              key={index}
+              key={item.label}
               href={item.to}
               target="_blank"
               rel="noreferrer"
               aria-label={item.label}
-              className="
-                text-[#cfcfcf]/80
-                transition-all duration-300
-                hover:text-white opacity-70 hover:opacity-100 
-                hover:scale-110 active:scale-95
-                inline-flex items-center justify-center
-              "
+              className="group inline-flex items-center justify-center rounded-md transition-transform duration-300 hover:scale-110 hover:-translate-y-0.5 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
             >
-              {item.icon}
+              <span className={`inline-flex transition duration-300 ${item.glow}`}>{item.icon}</span>
             </a>
           ))}
-        </div>
+        </nav>
 
-        <p className="text-[0.58rem] sm:text-[0.62rem] md:text-[0.68rem] text-[#d4d4d8]/90 uppercase tracking-[0.14em] leading-relaxed">
+        {/* Copyright, centered under the icons */}
+        <p className="text-[0.58rem] sm:text-[0.62rem] md:text-[0.66rem] text-[#d4d4d8]/90 uppercase tracking-[0.14em] leading-snug">
           © {year}, TRR Esports <b> — All Rights Reserved.</b>
         </p>
       </div>

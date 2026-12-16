@@ -2,7 +2,8 @@
 import { useMemo, useRef, useLayoutEffect, useState, useEffect } from "react"
 import { createPortal } from "react-dom"
 import { motion, AnimatePresence } from "framer-motion"
-import { useNavigate } from "react-router-dom"
+import useBracketFit from "../../components/bracket/useBracketFit"
+import BRACKET_THEME from "../../components/bracket/theme"
 
 /* ===================== TYPES ===================== */
 type Team = { id: string; name: string; color: string }
@@ -33,10 +34,10 @@ export type BracketData5 = {
 
 /* ===================== LAYOUT CONSTANTS ===================== */
 const GOLD   = "#f5c542"
-const CARD_W = 115
-const CARD_H = 34
+const CARD_W = 180
+const CARD_H = 68
 const COL_GAP = 32
-const STACK  = CARD_H + 12
+const STACK  = CARD_H + 14
 const LABEL_H = 18
 const SILVER = "#5a6880"
 
@@ -51,7 +52,7 @@ const UB_FLAT_ROUNDS_S5 = new Set([0, 1, 2, 3])
 /* ===================== POSITION REGISTRY ===================== */
 type Pos = { x: number; y: number; lx: number }
 
-function useNodePositions() {
+function useNodePositions(scale: number) {
   const map = useRef(new Map<string, HTMLElement>())
   const [pos, setPos] = useState<Record<string, Pos>>({})
 
@@ -64,9 +65,9 @@ function useNodePositions() {
       map.current.forEach((el, id) => {
         const r = el.getBoundingClientRect()
         next[id] = {
-          x:  r.left - rr.left + r.width,
-          lx: r.left - rr.left,
-          y:  r.top  - rr.top  + r.height / 2,
+          x:  (r.left - rr.left + r.width) / scale,
+          lx: (r.left - rr.left) / scale,
+          y:  (r.top  - rr.top  + r.height / 2) / scale,
         }
       })
       setPos(next)
@@ -85,7 +86,7 @@ function useNodePositions() {
       window.clearTimeout(t3); window.clearTimeout(t4)
       window.removeEventListener("resize", calc)
     }
-  }, [])
+  }, [scale])
 
   return {
     pos,
@@ -165,12 +166,15 @@ function MatchInfoTooltip({ games, teams }: { games: GameDetail[]; teams: (Team 
   useEffect(() => {
     if (!open || !btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
-    const popH = games.length * 70
-    const popW = 580
-    const openUp = r.bottom + popH > window.innerHeight - 20
-    const idealLeft = r.left - 10
-    const leftPos = Math.max(10, Math.min(idealLeft, window.innerWidth - popW - 10))
-    setCoords({ top: openUp ? r.top - popH - 4 : r.bottom + 4, left: leftPos, openUp })
+    const popW = Math.min(580, window.innerWidth - 24)
+    const popH = Math.min(games.length * 70, window.innerHeight - 24)
+    const openUp = r.bottom + popH > window.innerHeight - 12
+    const left = Math.max(12, Math.min(r.left - 10, window.innerWidth - popW - 12))
+    const top = Math.max(12, Math.min(
+      openUp ? r.top - popH - 4 : r.bottom + 4,
+      window.innerHeight - popH - 12,
+    ))
+    setCoords({ top, left, openUp })
   }, [open, games.length])
 
   useEffect(() => {
@@ -194,10 +198,11 @@ function MatchInfoTooltip({ games, teams }: { games: GameDetail[]; teams: (Team 
           transition={{ duration: 0.12 }}
           onMouseDown={e => e.stopPropagation()}
           style={{
-            position: "fixed", top: coords.top, left: coords.left, width: 580,
+            position: "fixed", top: coords.top, left: coords.left,
+            width: "min(580px, calc(100vw - 24px))", maxHeight: "calc(100dvh - 24px)",
             background: "#0d1117", border: "1px solid rgba(255,255,255,0.1)",
             borderRadius: 8, boxShadow: "0 20px 60px rgba(0,0,0,0.95)",
-            zIndex: 99999, pointerEvents: "auto", overflow: "hidden",
+            zIndex: 99999, pointerEvents: "auto", overflow: "auto",
           }}
         >
           <div>
@@ -269,14 +274,17 @@ function MatchInfoTooltip({ games, teams }: { games: GameDetail[]; teams: (Team 
 
   return (
     <div className="relative" style={{ zIndex: 60 }}>
-      <button ref={btnRef} onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setOpen(v => !v) }}
-        className="flex items-center justify-center rounded-full focus:outline-none"
+      <button type="button" ref={btnRef} onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
+        aria-label="View match details" aria-expanded={open} title="View match details"
+        className="flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100"
         style={{
-          width: 13, height: 13,
-          background: open ? "rgba(245,197,66,0.2)" : "rgba(56,189,248,0.12)",
-          color: open ? GOLD : "#38bdf8",
-          border: `1px solid ${open ? "rgba(245,197,66,0.45)" : "rgba(56,189,248,0.45)"}`,
-          fontSize: 8, fontWeight: 700, lineHeight: 1, flexShrink: 0,
+          width: 18, height: 18, minWidth: 18,
+          background: open ? "rgba(245,197,66,0.32)" : "rgba(239,160,63,0.16)",
+          color: open ? GOLD : "#ffdca7",
+          border: `1px solid ${open ? "rgba(245,197,66,0.72)" : "rgba(239,160,63,0.62)"}`,
+          boxShadow: "0 0 8px rgba(239,160,63,0.24)",
+          fontSize: 12, fontWeight: 800, lineHeight: 1,
+          flexShrink: 0, cursor: "pointer", touchAction: "manipulation",
         }}>i</button>
       {createPortal(popover, document.body)}
     </div>
@@ -340,10 +348,10 @@ function NoteBadge({ note }: { note: string }) {
         onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setOpen(v => !v) }}
         className="flex items-center justify-center rounded-full cursor-default"
         style={{
-          width: 13, height: 13,
+          width: 15, height: 15,
           background: open ? "rgba(251,191,36,0.25)" : "rgba(251,191,36,0.15)",
           color: "#fbbf24", border: "1px solid rgba(251,191,36,0.45)",
-          fontSize: 8, fontWeight: 700, lineHeight: 1,
+          fontSize: 9, fontWeight: 700, lineHeight: 1,
         }}>!</div>
       {createPortal(popover, document.body)}
     </div>
@@ -359,7 +367,7 @@ function MatchNode({
   register: (id: string, el: HTMLElement | null) => void
   dqTeamId?: string; games?: GameDetail[]; note?: string
 }) {
-  const slotH = Math.floor((cardH - 12) / 2)
+  const slotH = Math.floor((cardH - 28) / 2)
   const isSingle = teams.length === 1
   const hasGames = (games?.length ?? 0) > 0
 
@@ -375,24 +383,28 @@ function MatchNode({
       initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }}
       transition={{ duration: 0.35, ease: "easeOut" }}
       whileHover={{ scale: 1.03, y: -1 }}
-      className="rounded-lg cursor-default relative"
+      className="rounded-md cursor-default relative"
       style={{
         width: visualW, height: cardH,
-        background: "linear-gradient(160deg,#282c37 0%,#1b1e26 100%)",
-        border: isGrandFinal ? "1px solid rgba(245,197,66,0.6)" : "1px solid rgba(255,255,255,0.12)",
+        background: BRACKET_THEME.nodeBackground,
+        border: isGrandFinal ? "1px solid rgba(245,197,66,0.72)" : BRACKET_THEME.nodeBorder,
         boxShadow: isGrandFinal
-          ? "0 0 20px rgba(245,197,66,0.2),0 4px 12px rgba(0,0,0,0.5)"
-          : "0 4px 14px rgba(0,0,0,0.55)",
+          ? "0 0 22px rgba(245,197,66,0.24),0 0 8px rgba(245,197,66,0.12),0 4px 12px rgba(0,0,0,0.55)"
+          : BRACKET_THEME.nodeShadow,
         overflow: "visible",
       }}
     >
-      <div className="flex flex-col h-full" style={{ paddingTop: 4, paddingBottom: 4, gap: 2, paddingLeft: 4, paddingRight: hasGames ? 20 : 4 }}>
+      <div className="absolute inset-x-0 top-0 h-1 rounded-t-md" style={{ background: isGrandFinal ? "linear-gradient(90deg,#f6d17b,#b9662e)" : "linear-gradient(90deg,rgba(239,160,63,0.8),rgba(239,160,63,0.08))" }} />
+      <div className="flex flex-col h-full" style={{ paddingTop: 6, paddingBottom: 6, gap: 3, paddingLeft: 5, paddingRight: hasGames ? 26 : 5 }}>
         {teams.map((t, i) => {
           const win  = Boolean(t?.id && t.id === winner)
           const isDQ = Boolean(t?.id && t.id === dqTeamId)
           const highlight = win || isSingle
           const lose = winner && !win
           const score = hasGames ? (seriesWins[t?.id ?? ""] ?? 0) : null
+
+          const teamColor = isDQ ? "#ef4444" : t?.color ?? "#64748b"
+          const teamMark = (t?.name ?? "TBD").trim().slice(0, 2).toUpperCase()
           return (
             <div key={i} ref={el => register(slotKey(id, i), el)}
               className="flex items-center gap-1 px-2 rounded-md transition-all"
@@ -400,25 +412,28 @@ function MatchNode({
                 flex: 1, height: slotH,
                 background: isDQ ? "rgba(127,29,29,0.45)"
                   : isGrandFinal && win ? "linear-gradient(90deg,rgba(245,197,66,0.18) 0%,rgba(245,197,66,0.06) 100%)"
-                  : highlight ? "rgba(255,255,255,0.07)" : "transparent",
+                  : highlight ? BRACKET_THEME.rowHighlight : "transparent",
                 boxShadow: isDQ ? "inset 0 0 0 1px rgba(255,0,0,0.2)"
                   : isGrandFinal && win ? "inset 0 0 12px rgba(245,197,66,0.15)"
                   : win ? `0 0 8px ${t?.color ?? "#fff"}33` : "none",
               }}
             >
-              <span className="rounded-full shrink-0" style={{ width: 3, height: 13, background: isDQ ? "#7f1d1d" : (t?.color ?? "#444") }} />
-              <span className={`text-[9px] flex-1 font-semibold truncate ${isDQ ? "line-through opacity-70" : ""}`}
+              <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border text-[7px] font-black"
+                style={{ color: teamColor, borderColor: `${teamColor}99`, background: `${teamColor}22`, boxShadow: `0 0 8px ${teamColor}22` }}>
+                {teamMark}
+              </span>
+              <span className={`text-sm leading-none flex-1 font-semibold truncate ${isDQ ? "line-through opacity-70" : ""}`}
                 style={{
                   color: isDQ ? "#fca5a5"
                     : isGrandFinal && win ? GOLD
-                    : isGrandFinal && !!lose ? "#5a6270"
-                    : highlight ? "#f0ede6" : "#8a9190",
+                    : isGrandFinal && !!lose ? "#a6b0bd"
+                    : highlight ? "#f0ede6" : "#c0cad8",
                   textShadow: isGrandFinal && win ? "0 0 6px rgba(245,197,66,0.6)" : "none",
                 }}>{t?.name ?? "TBD"}</span>
               {score !== null && !isDQ && (
-                <span className="text-[11px] font-black shrink-0 ml-1 tabular-nums"
+                <span className="text-sm leading-none font-bold shrink-0 ml-1 tabular-nums"
                   style={{
-                    color: isGrandFinal && win ? "#f5c542" : win ? "#f0ede6" : "#3d4755",
+                    color: isGrandFinal && win ? "#f5c542" : win ? "#f0ede6" : "#a7b3c2",
                     minWidth: 10, textAlign: "right",
                   }}>{score}</span>
               )}
@@ -482,7 +497,7 @@ function ConnectorsS5({ pos, flows }: { pos: Record<string, Pos>; flows: FlowS5[
   }, [flows, pos])
 
   return (
-    <svg className="absolute inset-0 pointer-events-none" style={{ width: "100%", height: "100%", overflow: "visible" }}>
+    <svg className="absolute inset-0 pointer-events-none" style={{ width: "100%", height: "100%", overflow: "visible", filter: "drop-shadow(0 0 2px rgba(239,160,63,0.45))" }}>
       {Array.from(spineExtents.entries()).map(([key, { x, minY, maxY }]) => (
         <path key={`spine-${key}`} d={`M ${x} ${minY} L ${x} ${maxY}`}
           fill="none" stroke={SILVER} strokeWidth={2.5} strokeLinecap="round" opacity={0.7} />
@@ -551,8 +566,8 @@ function ConnectorsS5({ pos, flows }: { pos: Record<string, Pos>; flows: FlowS5[
 
 /* ===================== MAIN COMPONENT ===================== */
 export default function BracketS5({ data }: { data: BracketData5 }) {
-  const { pos, register } = useNodePositions()
-  const navigate = useNavigate()
+  const { viewportRef, frameRef, scale, scrollMode } = useBracketFit()
+  const { pos, register } = useNodePositions(scale)
 
   const ubRounds = data.upper.rounds
   const lbRounds = data.lower.rounds
@@ -727,30 +742,39 @@ export default function BracketS5({ data }: { data: BracketData5 }) {
       if (t) f.push({ from: lbFinalMatch.id, to: data.grandFinal.id, color: t.color, toGF: true })
     }
 
-    return f
+    const championMatches = new Set(
+      [...ubRounds, ...lbRounds].flatMap(round => round.matches)
+        .filter(match => match.winner === data.grandFinal.winner)
+        .map(match => match.id),
+    )
+    return f.map(flow =>
+      championMatches.has(flow.from.split("::slot::")[0])
+        ? { ...flow, color: GOLD }
+        : flow,
+    )
   }, [data, ubRounds, lbRounds, ubFinalMatch, lbFinalMatch, SPINE_X_R1, LB_SPINE_X_R1])
 
   return (
-    <div className="w-full min-h-screen flex items-start justify-start px-4 py-6 overflow-x-auto"
-      style={{ background: "linear-gradient(135deg,#0d0f14 0%,#111520 50%,#0d0f14 100%)" }}>
+    <div ref={viewportRef} role="region" aria-label="Season 5 playoff bracket"
+      tabIndex={scrollMode ? 0 : undefined}
+      className={`relative flex flex-1 min-h-0 min-w-0 w-full ${scrollMode ? "items-start justify-start overflow-auto overscroll-contain" : "items-center justify-center overflow-hidden"}`}
+      style={{ padding: scrollMode ? "76px 12px 64px" : undefined, boxSizing: "border-box" }}>
 
-      <button onClick={() => navigate('/seasons?season=5')}
-        className="fixed left-6 top-24 z-50 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[0.65rem] sm:text-[0.72rem] font-semibold uppercase tracking-[0.12em] bg-gradient-to-tr from-white/90 via-zinc-200 to-zinc-300 text-[#050608] shadow-[0_8px_26px_rgba(2,6,23,0.55)] hover:brightness-105 transition-all duration-200 backdrop-blur-sm border border-white/10 cursor-pointer"
-        type="button">← Back</button>
-      <button onClick={() => navigate('/playoff/4')}
-        className="fixed right-44 top-24 z-50 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[0.65rem] sm:text-[0.72rem] font-semibold uppercase tracking-[0.12em] bg-gradient-to-tr from-white/90 via-zinc-200 to-zinc-300 text-[#050608] shadow-[0_8px_26px_rgba(2,6,23,0.55)] hover:brightness-105 transition-all duration-200 backdrop-blur-sm border border-white/10 cursor-pointer"
-        type="button">← Prev Season</button>
+      <div ref={frameRef} style={{ position: scrollMode ? "relative" : "absolute",
+        left: scrollMode ? "auto" : "50%", top: scrollMode ? "auto" : "50%",
+        width: TOTAL_W + 36, maxWidth: "none", flexShrink: 0,
+        border: BRACKET_THEME.frameBorder, borderRadius: 16,
+        background: BRACKET_THEME.frameBackground, boxShadow: BRACKET_THEME.frameShadow, overflow: "visible",
+        transform: scrollMode ? "none" : `translate(-50%, -50%) scale(${scale})`, transformOrigin: "center center" }}>
 
-      <div style={{ position: "relative", maxWidth: "fit-content",
-        border: "2px solid rgba(255,255,255,0.15)", borderRadius: 16,
-        background: "rgba(255,255,255,0.008)", boxShadow: "0 0 60px rgba(0,0,0,0.6)", overflow: "visible" }}>
-
-        <div className="flex items-center justify-center py-3 border-b border-white/10 px-4">
-          <span className="text-sm font-black tracking-[0.28em] uppercase"
-            style={{ color: GOLD, textShadow: "0 0 8px rgba(245,197,66,0.25)" }}>SEASON-Ⅴ (Playoff)</span>
+        <div className="flex items-center justify-center py-3 border-b border-cyan-100/20 px-4"
+          style={scrollMode ? { position: "sticky", left: 0, width: "calc(100vw - 48px)", zIndex: 25, background: "rgba(6,14,33,0.98)" } : undefined}>
+          <span className="text-base font-black tracking-[0.28em] uppercase"
+            style={{ color: BRACKET_THEME.accent, textShadow: `0 0 12px ${BRACKET_THEME.accentGlow}` }}>SEASON-Ⅴ (Playoff)</span>
         </div>
 
         <div className="mx-4 mt-3 flex items-start gap-2 px-4 py-2.5" style={{
+          ...(scrollMode ? { position: "sticky", left: 0, width: "calc(100vw - 72px)", zIndex: 25 } : {}),
           background: "rgba(245,197,66,0.14)", border: "1px solid rgba(245,197,66,0.5)",
           borderRadius: 8, boxShadow: "0 0 14px rgba(245,197,66,0.12)",
         }}>
@@ -766,15 +790,15 @@ export default function BracketS5({ data }: { data: BracketData5 }) {
 
             {/* Upper Bracket Panel */}
             <div style={{ position: "absolute", top: 8, left: 0, width: PANEL_W, height: UB_PANEL_H,
-              border: "1px solid rgba(255,255,255,0.14)", borderRadius: 10, background: "rgba(255,255,255,0.02)" }}>
-              <p className="text-[10px] font-bold text-slate-300 uppercase tracking-widest text-center mt-2">UPPER BRACKET</p>
+              border: BRACKET_THEME.panelBorder, borderRadius: 10, background: BRACKET_THEME.panelBackground }}>
+              <p className="text-sm font-bold text-slate-300 uppercase tracking-widest text-center mt-2">UPPER BRACKET</p>
             </div>
 
             {ubRounds.map((r, ri) => {
               const maxM = ubMaxMatches
               return (
                 <div key={r.id} style={{ position: "absolute", left: ubRoundLeft(ri), top: UB_CONTENT_TOP }}>
-                  <p className="text-[9px] text-center text-slate-500 tracking-wider uppercase mb-1.5" style={{ width: CARD_W }}>{r.label}</p>
+                  <p className="text-xs text-center text-slate-300 tracking-wider uppercase mb-1.5" style={{ width: CARD_W }}>{r.label}</p>
                   <div style={{ position: "relative", width: CARD_W, height: maxM * STACK + CARD_H }}>
                     {r.matches.map((m, mi) => {
                       const matchCount = r.matches.length
@@ -796,15 +820,15 @@ export default function BracketS5({ data }: { data: BracketData5 }) {
 
             {/* Lower Bracket Panel */}
             <div style={{ position: "absolute", top: LB_TOP, left: 0, width: PANEL_W, height: LB_PANEL_H,
-              border: "1px solid rgba(255,255,255,0.14)", borderRadius: 10, background: "rgba(255,255,255,0.02)" }}>
-              <p className="text-[10px] font-bold text-slate-300 uppercase tracking-widest text-center mt-2">LOWER BRACKET</p>
+              border: BRACKET_THEME.panelBorder, borderRadius: 10, background: BRACKET_THEME.panelBackground }}>
+              <p className="text-sm font-bold text-slate-300 uppercase tracking-widest text-center mt-2">LOWER BRACKET</p>
             </div>
 
             {lbRounds.map((r, ri) => {
               const maxM = lbMaxMatches
               return (
                 <div key={r.id} style={{ position: "absolute", left: lbRoundLeft(ri), top: LB_CONTENT_TOP }}>
-                  <p className="text-[9px] text-center text-slate-500 tracking-wider uppercase mb-1.5" style={{ width: CARD_W }}>{r.label}</p>
+                  <p className="text-xs text-center text-slate-300 tracking-wider uppercase mb-1.5" style={{ width: CARD_W }}>{r.label}</p>
                   <div style={{ position: "relative", width: CARD_W, height: maxM * STACK + CARD_H }}>
                     {r.matches.map((m, mi) => {
                       const matchCount = r.matches.length
@@ -829,7 +853,7 @@ export default function BracketS5({ data }: { data: BracketData5 }) {
               width: GF_PANEL_W, height: GF_PANEL_H,
               border: "1px solid rgba(245,197,66,0.25)", borderRadius: 12,
               background: "rgba(245,197,66,0.012)", boxShadow: "0 0 12px rgba(245,197,66,0.07)" }}>
-              <p className="text-[10px] font-bold text-center uppercase tracking-widest mt-2" style={{ color: GOLD }}>GRAND FINAL (BO5)</p>
+              <p className="text-sm font-bold text-center uppercase tracking-widest mt-2" style={{ color: GOLD }}>GRAND FINAL (BO5)</p>
               <p className="text-[9px] text-center px-2 mt-1 leading-snug" style={{ color: "rgba(245,197,66,0.6)" }}>LB Final + GF combined</p>
             </div>
 

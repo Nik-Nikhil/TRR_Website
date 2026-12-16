@@ -23,7 +23,7 @@ import RulesPage from "./pages/Rules";
 import Announcements from "./pages/Announcements";
 import HallOfFame from "./pages/HallOfFame";
 import Registration from "./pages/Registration";
-import Auction from "./pages/Auction";
+import Auction from "./pages/Auction/Auction";
 import AdminLogin from "./pages/AdminLogin";
 import SuperAdminLogin from "./pages/SuperAdminLogin";
 import PlayerLogin from "./pages/PlayerLogin";
@@ -42,7 +42,7 @@ function App() {
     <div className="min-h-screen flex flex-col text-gray-100 relative border-0" style={{ gap: '0' }}>
       <Navbar />
 
-      <div className="flex-1 flex flex-col border-0" style={{ gap: '0', marginBottom: '0', paddingBottom: '0' }}>
+      <div className="flex-1 min-h-0 flex flex-col border-0" style={{ gap: '0', marginBottom: '0', paddingBottom: '0' }}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route index element={<Home />} />

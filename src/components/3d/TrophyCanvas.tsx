@@ -1,140 +1,83 @@
-// src/components/3d/TrophyCanvas.tsx
-import { Canvas, useThree, useFrame } from "@react-three/fiber";
-import { Environment, OrbitControls, useGLTF } from "@react-three/drei";
-import { Suspense, useEffect, useRef } from "react";
-import type { Mesh, Object3D, Group } from "three";
-import { MeshStandardMaterial } from "three";
+import { Canvas, useFrame } from "@react-three/fiber";
+import { Center, Environment, OrbitControls, useGLTF } from "@react-three/drei";
+import { Component, Suspense, useMemo, useRef, type ReactNode } from "react";
+import { Box3, Vector3, type Group, type Mesh, type MeshStandardMaterial } from "three";
+
+const MODEL = "/models/aegis.glb";
+
+/** A missing model or HDR file hides just that piece instead of crashing the page. */
+class AssetBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 function AegisModel() {
-  const gltf = useGLTF("/models/aegis.glb");
-  const groupRef = useRef<Group>(null!);
+  const { scene } = useGLTF(MODEL);
+  const groupRef = useRef<Group>(null);
 
-  // Floating animation only - no spinning
+  // Gold look, plus a scale that makes any model 2 units at its widest.
+  const scale = useMemo(() => {
+    scene.traverse((child) => {
+      const mesh = child as Mesh;
+      if (!mesh.isMesh) return;
+      const material = mesh.material as MeshStandardMaterial;
+      material.metalness = 1;
+      material.roughness = 0.18;
+      material.envMapIntensity = 1.35;
+    });
+    const size = new Box3().setFromObject(scene).getSize(new Vector3());
+    return 2 / Math.max(size.x, size.y, size.z);
+  }, [scene]);
+
+  // Slow float, no spinning (the user can drag to rotate).
   useFrame(({ clock }) => {
-    if (groupRef.current) {
-      // Base Y position varies by screen size
-      const baseY = window.innerWidth < 768 ? 2.5 : 3.4;
-      groupRef.current.position.y = baseY + Math.sin(clock.getElapsedTime() * 0.5) * 0.1;
-      // Removed auto-spinning - user controls rotation now
-    }
+    if (groupRef.current) groupRef.current.position.y = Math.sin(clock.getElapsedTime() * 0.5) * 0.08;
   });
-
-  gltf.scene.traverse((child: Object3D) => {
-    const mesh = child as Mesh;
-
-    if (!mesh.isMesh) return;
-
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-
-    const material = mesh.material as MeshStandardMaterial;
-
-    // 🔥 golden-metal style
-    material.metalness = 1;
-    material.roughness = 0.18;
-    material.envMapIntensity = 1.35;
-  });
-
-  // Responsive positioning
-  const isMobile = window.innerWidth < 768;
-  const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
-  
-  const position: [number, number, number] = isMobile 
-    ? [0, 2.5, 0] 
-    : isTablet 
-    ? [-0.5, 3, -0.1]
-    : [-0.7, 3.4, -0.1];
-    
-  const scale = isMobile ? 1.1 : isTablet ? 1.3 : 1.5;
 
   return (
-    <group 
-      ref={groupRef} 
-      position={position} 
-      rotation={[-0.01, -1.37, 0]}
-      scale={scale}
-    >
-      <primitive object={gltf.scene} />
+    <group ref={groupRef}>
+      <group scale={scale} rotation={[-0.01, -1.37, 0]}>
+        {/* Center puts the model's middle at 0,0,0 wherever its pivot is */}
+        <Center>
+          <primitive object={scene} />
+        </Center>
+      </group>
     </group>
   );
 }
 
-function CameraController() {
-  const { camera } = useThree();
-
-  useEffect(() => {
-    // Responsive camera positioning
-    const isMobile = window.innerWidth < 768;
-    const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
-    
-    const cameraPos: [number, number, number] = isMobile
-      ? [0, 1.5, 5.5]
-      : isTablet
-      ? [0.5, 1.7, 5.2]
-      : [0.8, 1.8, 4.9];
-      
-    const fovValue = isMobile ? 50 : isTablet ? 49 : 48;
-    
-    camera.position.set(...cameraPos);
-    if ('fov' in camera) {
-      camera.fov = fovValue;
-      camera.updateProjectionMatrix();
-    }
-  }, [camera]);
-
-  return null;
-}
-
 export default function TrophyCanvas() {
-  // Responsive target positioning
-  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-  const isTablet = typeof window !== 'undefined' && window.innerWidth >= 768 && window.innerWidth < 1024;
-  
-  const target: [number, number, number] = isMobile
-    ? [0, 2, 0]
-    : isTablet
-    ? [-0.3, 2.5, 0.1]
-    : [-0.6, 2.2, 0.1];
-
   return (
-    <div className="w-full h-full rounded-3xl overflow-hidden">
-      <Canvas
-        camera={{ position: [0.8, 1.8, 4.9], fov: 48 }}
-        shadows
-        gl={{ antialias: true }}
-      >
-        <CameraController />
-        {/* 🔥 Cinematic lighting */}
+    <div className="w-full h-full">
+      {/* Camera looks at the centre, so the model is centred at every screen size.
+          resize.offsetSize ignores CSS transforms when measuring the canvas. */}
+      <Canvas camera={{ position: [1.1, -0.3, 3.83], fov: 35 }} gl={{ antialias: true }} resize={{ offsetSize: true }}>
         <ambientLight intensity={0.18} />
-        <directionalLight position={[0, 4.8, 3]} intensity={3.2} />
+        <directionalLight position={[0, 2, 3]} intensity={3.2} />
         <directionalLight position={[-3, -2, -4]} intensity={1.8} />
-        <pointLight position={[0, 2.6, -3]} intensity={1.2} />
-        <spotLight
-          position={[0, 6, 0]}
-          angle={0.35}
-          intensity={2}
-          penumbra={0.7}
-          castShadow
-        />
+        <pointLight position={[0, 0, -3]} intensity={1.2} />
 
-        <Suspense fallback={null}>
-          <AegisModel />
-          {/* gold / chrome HDR reflections */}
-          <Environment preset="studio" resolution={256} />
-        </Suspense>
+        <AssetBoundary>
+          <Suspense fallback={null}>
+            <AegisModel />
+          </Suspense>
+        </AssetBoundary>
+        <AssetBoundary>
+          <Suspense fallback={null}>
+            {/* gold / chrome HDR reflections */}
+            <Environment preset="studio" resolution={256} />
+          </Suspense>
+        </AssetBoundary>
 
-        {/* OrbitControls for camera - rotation only, no zoom */}
-        <OrbitControls
-          enablePan={false}
-          enableZoom={false}
-          enableRotate={true}
-          target={target}
-          enableDamping={true}
-          dampingFactor={0.05}
-        />
+        <OrbitControls enablePan={false} enableZoom={false} enableDamping dampingFactor={0.05} />
       </Canvas>
     </div>
   );
 }
 
-useGLTF.preload("/models/aegis.glb");
+useGLTF.preload(MODEL);

@@ -18,9 +18,7 @@
   }
 
   /* full-height root */
-  html, body, #root {
-    height: 100%;
-  }
+  html, body, #root { min-height: 100%; }
 
   html {
     /* smooth scrolling */
@@ -38,7 +36,7 @@
   body {
     font-family: 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     color: #e5e7eb; /* tailwind text-gray-200 */
-    overflow-x: hidden;
+    overflow-x: clip;
     background:
       radial-gradient(circle at 0% 0%, rgba(192,192,192,0.12), transparent 60%),
       radial-gradient(circle at 100% 100%, rgba(136,144,150,0.10), transparent 60%),
@@ -70,17 +68,21 @@
   a:hover { color: #f5f5f5; }
 
   /* LAYOUT SHELL (actual flex in App.tsx) */
-  #root { min-height: 100vh; }
+  #root { width: 100%; min-height: 100vh; min-height: 100dvh; }
   main { padding-top: 88px; /* space for navbar */ }
 
-  /* Constrain normal page content to a readable width.
-     Full-bleed pages (bracket, auction, etc.) should NOT use <main> as their
-     outer wrapper — they manage their own layout instead. */
-  main > .page-content, header, section {
+  main { width: 100%; min-width: 0; }
+
+  /* Constrain only explicit page-content wrappers; nested sections and headers
+     must remain free to implement their own responsive layouts. */
+  main > .page-content {
+    width: 100%;
     max-width: 1120px;
-    margin: 0 auto;
-    padding-inline: 1.5rem;
+    margin-inline: auto;
+    padding-inline: clamp(0.75rem, 4vw, 1.5rem);
   }
+
+  img, video { max-width: 100%; }
 
   /* ensure footer participates in flow (not fixed) so it sits after content */
   footer { margin-top: 0; position: static; }
@@ -89,6 +91,10 @@
   .no-scrollbar {
     -ms-overflow-style: none;  /* IE and Edge */
     scrollbar-width: none;     /* Firefox */
+  }
+
+  @media (max-width: 640px) {
+    main { padding-top: 80px; }
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;             /* Chrome, Safari, Opera */
@@ -247,7 +253,8 @@
   padding-bottom: 0;
 }
 
-TIMELINE / BULLETS
+/* ============================================================================
+   TIMELINE / BULLETS
    ==========================================================================*/
 
 .timeline-line {
@@ -281,6 +288,20 @@ TIMELINE / BULLETS
 .timeline-bullet.active .timeline-dot { border-color: #f5c542; background: linear-gradient(180deg,#0b0d10,#05060a); color: #f5c542; transform: translateY(2%) scale(1.08); box-shadow: 0 0 20px rgba(245,197,66,0.6), 0 12px 36px rgba(0,0,0,0.5); }
 .timeline-ring { position: absolute; inset: -6px; border-radius: 9999px; pointer-events: none; opacity: 0; transition: opacity 160ms ease, transform 160ms ease; box-shadow: 0 10px 30px rgba(245,197,66,0.1); z-index: 2; }
 .timeline-bullet:hover .timeline-ring, .timeline-bullet:focus .timeline-ring, .timeline-bullet.active .timeline-ring { opacity: 1; transform: scale(1.02); }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* centered label that sits on the line (not below) */
 .timeline-label {

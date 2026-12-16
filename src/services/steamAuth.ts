@@ -1,8 +1,15 @@
 // src/services/steamAuth.ts
 // Frontend helpers for Steam OpenID login flow
+import { DATABASE_CONFIG } from '../utils'
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string
+export function getSteamAuthUrl(action: string): URL {
+  const url = new URL(
+    `${DATABASE_CONFIG.supabaseUrl.replace(/\/+$/, '')}/functions/v1/steam-auth`
+  )
+  url.searchParams.set('action', action)
+  url.searchParams.set('apikey', DATABASE_CONFIG.supabaseAnonKey)
+  return url
+}
 
 export interface SteamSession {
   playerId: string
@@ -20,9 +27,7 @@ export const SteamAuthService = {
    * The edge function handles the OpenID redirect to Steam.
    */
   initiateLogin() {
-    const initUrl = `${SUPABASE_URL}/functions/v1/steam-auth?action=init&apikey=${SUPABASE_ANON_KEY}`
-    console.log('🔵 Navigating to Steam init...')
-    window.location.assign(initUrl)
+    window.location.assign(getSteamAuthUrl('init').toString())
   },
 
   /**
@@ -32,13 +37,13 @@ export const SteamAuthService = {
   parseCallbackUrl(): { session: SteamSession | null; error: string | null } {
     const params = new URLSearchParams(window.location.search)
     const error = params.get('error')
-    if (error) return { session: null, error: decodeURIComponent(error) }
+    if (error) return { session: null, error }
 
     const raw = params.get('session')
     if (!raw) return { session: null, error: 'No session data received' }
 
     try {
-      const session = JSON.parse(decodeURIComponent(raw)) as SteamSession
+      const session = JSON.parse(raw) as SteamSession
       return { session, error: null }
     } catch {
       return { session: null, error: 'Invalid session data' }

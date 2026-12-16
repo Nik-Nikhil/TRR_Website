@@ -1,7 +1,8 @@
 import { useMemo, useRef, useLayoutEffect, useState, useCallback, useEffect } from "react"
 import { createPortal } from "react-dom"
-import { motion, AnimatePresence } from "framer-motion"
-import { useNavigate, useParams } from "react-router-dom"
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
+import useBracketFit from "../../components/bracket/useBracketFit"
+import BRACKET_THEME from "../../components/bracket/theme"
 
 /* ===================== TYPES ===================== */
 type Team = { id: string; name: string; color: string }
@@ -179,11 +180,11 @@ export type BracketData = {
 
 /* ===================== LAYOUT CONSTANTS ===================== */
 const GOLD = "#f5c542"
-const CARD_W       = 148
-const CARD_H       = 44
+const CARD_W       = 168
+const CARD_H       = 68
 const COL_GAP      = 40
 const COL_STRIDE   = CARD_W + COL_GAP
-const STACK        = CARD_H + 18
+const STACK        = CARD_H + 16
 const SECTION_GAP  = 28
 const UB_HEADER_H  = 28
 const LABEL_H      = 18
@@ -228,7 +229,7 @@ function getMatchY(
 /* ===================== POSITION REGISTRY ===================== */
 type Pos = { x: number; y: number; lx: number }   // x = right edge, lx = left edge
 
-function useNodePositions() {
+function useNodePositions(scale: number) {
   const map = useRef(new Map<string, HTMLElement>())
   const [pos, setPos]     = useState<Record<string, Pos>>({})
   const [ready, setReady] = useState(false)
@@ -238,13 +239,16 @@ function useNodePositions() {
       const root = document.querySelector(".bracket-root")
       if (!root) return
       const rr = root.getBoundingClientRect()
+      const rootElement = root as HTMLElement
+      const scaleX = rr.width / rootElement.offsetWidth || 1
+      const scaleY = rr.height / rootElement.offsetHeight || 1
       const next: Record<string, Pos> = {}
       map.current.forEach((el, id) => {
         const r = el.getBoundingClientRect()
         next[id] = {
-          x:  r.left - rr.left + r.width,   // right edge
-          lx: r.left - rr.left,              // left edge
-          y:  r.top  - rr.top  + r.height / 2,
+          x:  (r.left - rr.left + r.width) / scaleX,   // right edge
+          lx: (r.left - rr.left) / scaleX,              // left edge
+          y:  (r.top - rr.top + r.height / 2) / scaleY,
         }
       })
       setPos(next); setReady(true)
@@ -271,7 +275,7 @@ function useNodePositions() {
       window.clearTimeout(tid4)
       window.removeEventListener("resize", calc)
     }
-  }, [])
+  }, [scale])
 
   return {
     pos,
@@ -321,19 +325,16 @@ function MatchInfoTooltip({
   useEffect(() => {
     if (!open || !btnRef.current) return
     const r = btnRef.current.getBoundingClientRect()
-    const popH = games.length * 70 // approx height (header + single hero row per game) - adjusted for larger icons
-    const popW = 580 // tooltip width - increased to prevent cutoff
-    const openUp = r.bottom + popH > window.innerHeight - 20
-    
-    // Check if tooltip extends beyond right edge of viewport
-    let leftPos = r.left + window.scrollX - 10
-    if (leftPos + popW > window.innerWidth) {
-      // Position tooltip to the left of the button instead
-      leftPos = r.right + window.scrollX - popW + 10
-    }
-    
+    const popW = Math.min(580, window.innerWidth - 24)
+    const popH = Math.min(games.length * 70, window.innerHeight - 24)
+    const openUp = r.bottom + popH > window.innerHeight - 12
+    const leftPos = Math.max(12, Math.min(r.left - 10, window.innerWidth - popW - 12))
+    const top = Math.max(12, Math.min(
+      openUp ? r.top - popH - 4 : r.bottom + 4,
+      window.innerHeight - popH - 12,
+    ))
     setCoords({
-      top: openUp ? r.top + window.scrollY - popH - 4 : r.bottom + window.scrollY + 4,
+      top,
       left: leftPos,
       openUp,
     })
@@ -360,17 +361,18 @@ function MatchInfoTooltip({
           transition={{ duration: 0.12 }}
           onMouseDown={e => e.stopPropagation()}
           style={{
-            position: "absolute",
+            position: "fixed",
             top: coords.top,
             left: coords.left,
-            width: 580, // wider to prevent content cutoff
+            width: "min(580px, calc(100vw - 24px))",
+            maxHeight: "calc(100dvh - 24px)",
             background: "#0d1117",
             border: "1px solid rgba(255,255,255,0.1)",
             borderRadius: 8,
             boxShadow: "0 20px 60px rgba(0,0,0,0.95)",
             zIndex: 99999,
             pointerEvents: "auto",
-            overflow: "hidden",
+            overflow: "auto",
           }}
         >
           {/* Game rows */}
@@ -516,16 +518,21 @@ function MatchInfoTooltip({
   return (
     <div className="relative" style={{ zIndex: 60 }}>
       <button
+        type="button"
         ref={btnRef}
-        onMouseDown={e => { e.preventDefault(); e.stopPropagation(); setOpen(v => !v) }}
-        className="flex items-center justify-center rounded-full focus:outline-none"
+        onClick={e => { e.stopPropagation(); setOpen(v => !v) }}
+        aria-label="View match details"
+        aria-expanded={open}
+        title="View match details"
+        className="flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-100"
         style={{
-          width: 13, height: 13,
-          background: open ? "rgba(245,197,66,0.2)" : "rgba(56,189,248,0.12)",
-          color: open ? GOLD : "#38bdf8",
-          border: `1px solid ${open ? "rgba(245,197,66,0.45)" : "rgba(56,189,248,0.45)"}`,
-          fontSize: 8, fontWeight: 700, lineHeight: 1,
-          flexShrink: 0,
+          width: 18, height: 18, minWidth: 18,
+          background: open ? "rgba(245,197,66,0.32)" : "rgba(239,160,63,0.16)",
+          color: open ? GOLD : "#ffdca7",
+          border: `1px solid ${open ? "rgba(245,197,66,0.72)" : "rgba(239,160,63,0.62)"}`,
+          boxShadow: "0 0 8px rgba(239,160,63,0.24)",
+          fontSize: 12, fontWeight: 800, lineHeight: 1,
+          flexShrink: 0, cursor: "pointer", touchAction: "manipulation",
         }}
       >i</button>
       {createPortal(popover, document.body)}
@@ -552,7 +559,7 @@ function MatchNode({
   allTeams: Team[]
   advancedTeamId?: string
 }) {
-  const slotH = Math.floor((cardH - 12) / 2)
+  const slotH = Math.floor((cardH - 28) / 2)
   const hasGames = (games?.length ?? 0) > 0
   const isSingleTeam = teams.length === 1
 
@@ -572,20 +579,20 @@ function MatchNode({
       whileHover={{ scale: 1.03, y: -1 }}
       onHoverStart={() => onHover?.(id)}
       onHoverEnd={() => onHover?.(null)}
-      className="rounded-lg cursor-default relative"
+      className="rounded-md cursor-default relative"
       style={{
         width: visualW,
         height: cardH,
-        background: "linear-gradient(160deg,#272b35 0%,#1a1d24 100%)",
-        border: isGrandFinal ? "1px solid rgba(245,197,66,0.6)" : "1px solid rgba(255,255,255,0.09)",
+        background: BRACKET_THEME.nodeBackground,
+        border: isGrandFinal ? "1px solid rgba(245,197,66,0.72)" : BRACKET_THEME.nodeBorder,
         boxShadow: isGrandFinal
-          ? "0 0 20px rgba(245,197,66,0.2), 0 0 6px rgba(245,197,66,0.1), 0 4px 12px rgba(0,0,0,0.5)"
-          : "0 4px 14px rgba(0,0,0,0.55)",
+          ? "0 0 22px rgba(245,197,66,0.24),0 0 8px rgba(245,197,66,0.12),0 4px 12px rgba(0,0,0,0.55)"
+          : BRACKET_THEME.nodeShadow,
         overflow: "visible",
       }}
     >
-      {/* Main rows area — right-padded to leave room for ⓘ */}
-      <div className="flex flex-col h-full" style={{ paddingTop: 4, paddingBottom: 4, gap: 2, paddingRight: hasGames ? 20 : 4, paddingLeft: 4 }}>
+      <div className="absolute inset-x-0 top-0 h-1 rounded-t-md" style={{ background: isGrandFinal ? "linear-gradient(90deg,#f6d17b,#b9662e)" : "linear-gradient(90deg,rgba(239,160,63,0.8),rgba(239,160,63,0.08))" }} />
+      <div className="flex flex-col h-full" style={{ paddingTop: 6, paddingBottom: 6, gap: 3, paddingRight: hasGames ? 26 : 5, paddingLeft: 5 }}>
         {teams.map((t, i) => {
           const win      = Boolean(t?.id && t.id === winner)
           const isDQ     = Boolean(t?.id && t.id === dqTeamId)
@@ -593,6 +600,8 @@ function MatchNode({
           const highlight = win || isSingleTeam || isAdvanced
           const isDropped = Boolean(t?.id && dropTeamIds?.has(t.id))
           const score    = hasGames ? (seriesWins[t?.id ?? ""] ?? 0) : null
+          const teamColor = isDQ ? "#ef4444" : t?.color ?? "#64748b"
+          const teamMark = (t?.name ?? "TBD").trim().slice(0, 2).toUpperCase()
 
           const lose = winner && !win && !isAdvanced
 
@@ -615,7 +624,7 @@ function MatchNode({
                   ? "rgba(127,29,29,0.45)"
                   : isGrandFinal && win
                   ? "linear-gradient(90deg, rgba(245,197,66,0.18) 0%, rgba(245,197,66,0.06) 100%)"
-                  : highlight ? "rgba(255,255,255,0.07)" : "transparent",
+                  : highlight ? BRACKET_THEME.rowHighlight : "transparent",
                 boxShadow: isDQ
                   ? "inset 0 0 0 1px rgba(255,0,0,0.2)"
                   : isGrandFinal && win
@@ -629,15 +638,14 @@ function MatchNode({
                   title="Dropped from Upper Bracket">↓</span>
               )}
 
-              {/* Color bar */}
-              <span className="rounded-full shrink-0" style={{
-                width: 3, height: 13,
-                background: isDQ ? "#7f1d1d" : (t?.color ?? "#444"),
-              }} />
+              <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border text-[7px] font-black"
+                style={{ color: teamColor, borderColor: `${teamColor}99`, background: `${teamColor}22`, boxShadow: `0 0 8px ${teamColor}22` }}>
+                {teamMark}
+              </span>
 
               {/* Team name */}
               <span
-                className={`text-[9px] flex-1 font-semibold truncate ${isDQ ? "line-through opacity-70" : ""}`}
+                className={`text-[11px] flex-1 font-semibold truncate ${isDQ ? "line-through opacity-70" : ""}`}
                 style={{
                   color: isDQ
                     ? "#fca5a5"
@@ -691,7 +699,7 @@ function MatchNode({
 
               {/* Score — kills for BO1, series wins for BO3+ */}
               {score !== null && !isDQ && !isAdvanced && (
-                <span className="text-[11px] font-black shrink-0 ml-1 tabular-nums"
+                <span className="text-[13px] font-black shrink-0 ml-1 tabular-nums"
                   style={{
                     color: isGrandFinal && win
                       ? "#f5c542"
@@ -724,9 +732,10 @@ type Flow = {
   from: string; to: string; color: string
   straight?: boolean; toGF?: "ub" | "lb"
   winnerPath?: boolean
+  championPath?: boolean
 }
 
-function ConnectorsV2({ pos, flows }: { pos: Record<string, Pos>; flows: Flow[] }) {
+function ConnectorsV2({ pos, flows, reduceMotion }: { pos: Record<string, Pos>; flows: Flow[]; reduceMotion: boolean }) {
   const STEP = COL_GAP / 2
   const SILVER = "#5a6880"
 
@@ -740,18 +749,27 @@ function ConnectorsV2({ pos, flows }: { pos: Record<string, Pos>; flows: Flow[] 
 
   const renderPath = (key: string | number, d: string, f: Flow) => (
     <g key={key}>
-      <path d={d} fill="none" stroke={f.color} strokeWidth={f.winnerPath ? 2 : 1.8}
-        strokeLinecap="round" opacity={f.winnerPath ? 0.9 : 0.45} />
-      {f.winnerPath && (
-        <path d={d} fill="none" stroke={f.color} strokeWidth={5} strokeLinecap="round"
-          opacity={0.1} style={{ filter: "blur(2px)" }} />
+      <path d={d} fill="none" stroke={f.championPath ? "#ffe28a" : f.color}
+        strokeWidth={f.championPath ? 3.2 : f.winnerPath ? 2 : 1.8}
+        strokeLinecap="round" opacity={f.championPath ? 1 : f.winnerPath ? 0.9 : 0.45} />
+      {(f.winnerPath || f.championPath) && (
+        <path d={d} fill="none" stroke={f.championPath ? "#ffd34f" : f.color}
+          strokeWidth={f.championPath ? 9 : 5} strokeLinecap="round"
+          opacity={f.championPath ? 0.28 : 0.1} style={{ filter: "blur(2px)" }} />
+      )}
+      {f.championPath && (
+        <motion.path d={d} fill="none" stroke="#fff4c2" strokeWidth={2}
+          strokeLinecap="round" strokeDasharray="9 9"
+          initial={{ strokeDashoffset: 0 }}
+          animate={{ strokeDashoffset: reduceMotion ? 0 : -36 }}
+          transition={{ duration: 2.4, ease: "linear", repeat: Infinity }} />
       )}
     </g>
   )
 
   return (
     <>
-      <svg className="absolute inset-0 pointer-events-none" style={{ width: "100%", height: "100%", overflow: "visible" }}>
+      <svg className="absolute inset-0 pointer-events-none" style={{ width: "100%", height: "100%", overflow: "visible", filter: "drop-shadow(0 0 2px rgba(239,160,63,0.45))" }}>
         {flows.map((f, i) => {
           const a = pos[f.from], b = pos[f.to]
           if (!a || !b) return null
@@ -800,12 +818,11 @@ function ConnectorsV2({ pos, flows }: { pos: Record<string, Pos>; flows: Flow[] 
 
 /* ===================== MAIN COMPONENT ===================== */
 export default function BracketDotaStyle({ data }: { data: BracketData }) {
-  const { pos, register } = useNodePositions()
+  const { viewportRef, frameRef, scale, scrollMode } = useBracketFit()
+  const reduceMotion = useReducedMotion() ?? false
+  const { pos, register } = useNodePositions(scale)
   const [, setHoveredMatchId] = useState<string | null>(null)
   const handleMatchHover = useCallback((id: string | null) => setHoveredMatchId(id), [])
-  const navigate = useNavigate()
-  const { season } = useParams<{ season: string }>()
-
   const ubRounds = data.upperBracket.rounds.filter(r => !r.id.includes("WINNER"))
   const lbRounds = data.lowerBracket.rounds.filter(r => !r.id.includes("WINNER"))
   const lbR1 = lbRounds[0]
@@ -886,7 +903,13 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
           const to = next.matches.find(nm => nm.from?.includes(m.id))
             ?? next.matches[Math.floor(idx / 2)]
           if (!to) return
-          f.push({ from: m.id, to: to.id, color: w.color, winnerPath: true })
+          f.push({
+            from: m.id,
+            to: to.id,
+            color: w.color,
+            winnerPath: true,
+            championPath: m.winner === data.grandFinal.winner,
+          })
         })
       })
       // Last visible round → winner placeholder (straight line, not rendered as card)
@@ -897,7 +920,14 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
           if (!m.winner) return
           const w = teamById(data.teams, m.winner)
           const to = winnerRound.matches[0]
-          if (w && to) f.push({ from: m.id, to: to.id, color: w.color, straight: true, winnerPath: true })
+          if (w && to) f.push({
+            from: m.id,
+            to: to.id,
+            color: w.color,
+            straight: true,
+            winnerPath: true,
+            championPath: m.winner === data.grandFinal.winner,
+          })
         })
       }
     }
@@ -909,60 +939,66 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
     // Direct elbow connectors from each winner to GF card
     if (ubWinner) {
       const t = teamById(data.teams, ubWinner.winner)
-      if (t) f.push({ from: ubWinner.id, to: data.grandFinal.id, color: t.color, toGF: "ub", winnerPath: true })
+      if (t) f.push({
+        from: ubWinner.id,
+        to: data.grandFinal.id,
+        color: t.color,
+        toGF: "ub",
+        winnerPath: true,
+        championPath: ubWinner.winner === data.grandFinal.winner,
+      })
     }
     if (lbWinner) {
       const t = teamById(data.teams, lbWinner.winner)
-      if (t) f.push({ from: lbWinner.id, to: data.grandFinal.id, color: t.color, toGF: "lb", winnerPath: true })
+      if (t) f.push({
+        from: lbWinner.id,
+        to: data.grandFinal.id,
+        color: t.color,
+        toGF: "lb",
+        winnerPath: true,
+        championPath: lbWinner.winner === data.grandFinal.winner,
+      })
     }
 
     return f
   }, [data, ubWinner, lbWinner, dropoutGroups])
 
   return (
-    <div className="w-full min-h-screen flex items-center justify-center px-4 py-6"
-      style={{ background: "linear-gradient(135deg,#0d0f14 0%,#111520 50%,#0d0f14 100%)" }}>
-      
-      {/* External Navigation Buttons */}
-      <button
-        onClick={() => navigate(`/seasons?season=${season ?? '1'}`)}
-        className="fixed left-6 top-24 z-50 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[0.65rem] sm:text-[0.72rem] font-semibold uppercase tracking-[0.12em] bg-gradient-to-tr from-white/90 via-zinc-200 to-zinc-300 text-[#050608] shadow-[0_8px_26px_rgba(2,6,23,0.55)] hover:brightness-105 transition-all duration-200 backdrop-blur-sm border border-white/10 cursor-pointer"
-        type="button"
-      >
-        ← Back
-      </button>
-
-      <button
-        onClick={() => navigate('/playoff/2')}
-        className="fixed right-6 top-24 z-50 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full text-[0.65rem] sm:text-[0.72rem] font-semibold uppercase tracking-[0.12em] bg-gradient-to-tr from-white/90 via-zinc-200 to-zinc-300 text-[#050608] shadow-[0_8px_26px_rgba(2,6,23,0.55)] hover:brightness-105 transition-all duration-200 backdrop-blur-sm border border-white/10 cursor-pointer"
-        type="button"
-      >
-        Next Season →
-      </button>
-
-      <div style={{
-        position: "relative", maxWidth: "fit-content",
-        border: "2px solid rgba(255,255,255,0.15)", borderRadius: 16,
-        background: "rgba(255,255,255,0.008)", boxShadow: "0 0 60px rgba(0,0,0,0.6)",
-        overflow: "visible",
-      }}>
+    <div ref={viewportRef} role="region" aria-label="Season 1 playoff bracket"
+      tabIndex={scrollMode ? 0 : undefined}
+      className={`relative flex flex-1 min-h-0 w-full ${scrollMode ? "items-start justify-start overflow-auto overscroll-contain" : "items-center justify-center overflow-hidden"}`}
+      style={{ padding: scrollMode ? "76px 12px 64px" : undefined, boxSizing: "border-box" }}>
+            <div ref={frameRef} style={{
+              position: scrollMode ? "relative" : "absolute",
+              left: scrollMode ? "auto" : "50%", top: scrollMode ? "auto" : "50%",
+              width: "max-content", height: "max-content", flexShrink: 0,
+              transform: scrollMode ? "none" : `translate(-50%, -50%) scale(${scale})`,
+              transformOrigin: "center center",
+            }}>
+              <div style={{
+                position: "relative", maxWidth: "fit-content",
+                border: BRACKET_THEME.frameBorder, borderRadius: 16,
+                background: BRACKET_THEME.frameBackground, boxShadow: BRACKET_THEME.frameShadow,
+                overflow: "visible",
+              }}>
         {/* Title */}
-        <div className="flex items-center justify-center py-3 border-b border-white/10 px-4">
+        <div className="flex items-center justify-center py-3 border-b border-cyan-100/20 px-4"
+          style={scrollMode ? { position: "sticky", left: 0, width: "calc(100vw - 48px)", zIndex: 25, background: "rgba(6,14,33,0.98)" } : undefined}>
           <span className="text-sm font-black tracking-[0.28em] uppercase"
-            style={{ color: GOLD, textShadow: "0 0 8px rgba(245,197,66,0.25)" }}>SEASON-Ⅰ (Playoff)</span>
+            style={{ color: BRACKET_THEME.accent, textShadow: `0 0 12px ${BRACKET_THEME.accentGlow}` }}>SEASON-Ⅰ (Playoff)</span>
         </div>
 
         {/* Canvas — tooltip-safe: visible overflow */}
         <div className="overflow-visible p-4">
           <div className="bracket-root relative" style={{ width: TOTAL_W, height: TOTAL_H }}>
-            <ConnectorsV2 pos={pos} flows={flows} />
+            <ConnectorsV2 pos={pos} flows={flows} reduceMotion={reduceMotion} />
 
             {/* ── UPPER BRACKET PANEL ── */}
             <div style={{
               position: "absolute", top: 8, left: 0,
               width: SHARED_PANEL_W, height: UB_PANEL_H,
-              border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10,
-              background: "rgba(255,255,255,0.015)",
+              border: BRACKET_THEME.panelBorder, borderRadius: 10,
+              background: BRACKET_THEME.panelBackground,
             }}>
               <p className="text-[10px] font-bold text-slate-300 uppercase tracking-widest text-center mt-2">UPPER BRACKET  (BO1)</p>
             </div>
@@ -1021,8 +1057,8 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
             <div style={{
               position: "absolute", top: LB_PANEL_TOP, left: 0,
               width: SHARED_PANEL_W, height: LB_PANEL_H + 8,
-              border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10,
-              background: "rgba(255,255,255,0.015)",
+              border: BRACKET_THEME.panelBorder, borderRadius: 10,
+              background: BRACKET_THEME.panelBackground,
             }}>
               <p className="text-[10px] font-bold text-slate-300 uppercase tracking-widest text-center mt-2">LOWER BRACKET (BO1)</p>
             </div>
@@ -1117,9 +1153,10 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
               </motion.div>
             </AnimatePresence>
 
-          </div>
-        </div>
-      </div>
+                  </div>
+                </div>
+              </div>
+            </div>
     </div>
   )
 }
