@@ -313,7 +313,9 @@ function SaleBody({ sale }: { sale: SaleInfo }) {
 /** Full-stage celebration when a player is sold. Clears itself after a few seconds. */
 export function SoldCelebration({ sale, onDone }: { sale: SaleInfo | null; onDone: () => void }) {
   const done = useRef(onDone);
-  done.current = onDone;
+  useEffect(() => {
+    done.current = onDone;
+  }, [onDone]);
   useEffect(() => {
     if (!sale) return;
     const t = window.setTimeout(() => done.current(), 4800);
@@ -341,13 +343,6 @@ export function SoldCelebration({ sale, onDone }: { sale: SaleInfo | null; onDon
 
 /** The highest bid. Each new number drops in from above, and a ring ripples out from it. */
 export function BidAmount({ value, color = "#facc15" }: { value: number | null; color?: string }) {
-  const prev = useRef(value);
-  const [pulse, setPulse] = useState(0);
-  useEffect(() => {
-    if (value && prev.current !== value) setPulse(n => n + 1);
-    prev.current = value;
-  }, [value]);
-
   return (
     <span className="relative inline-flex items-center justify-center px-3 h-9">
       <AnimatePresence mode="popLayout" initial={false}>
@@ -363,15 +358,17 @@ export function BidAmount({ value, color = "#facc15" }: { value: number | null; 
           {value ? `${value}g` : "—"}
         </motion.span>
       </AnimatePresence>
-      {pulse > 0 && (
+      <AnimatePresence initial={false}>
+      {Boolean(value) && (
         <motion.span
-          key={pulse}
+          key={value}
           aria-hidden
           className="absolute inset-0 rounded-xl pointer-events-none"
           style={{ border: `2px solid ${color}` }}
           initial={{ opacity: 0.7, scale: 0.9 }} animate={{ opacity: 0, scale: 1.6 }} transition={{ duration: 0.6, ease: "easeOut" }}
         />
       )}
+      </AnimatePresence>
     </span>
   );
 }

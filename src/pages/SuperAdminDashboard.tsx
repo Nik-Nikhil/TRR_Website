@@ -118,6 +118,7 @@ export default function SuperAdminDashboard() {
 
   // Registration requests state
   const [registrationRequestsCount, setRegistrationRequestsCount] = useState(0);
+  const [profileUpdateRequestsCount, setProfileUpdateRequestsCount] = useState(0);
 
   // Quick stats
   const [quickStats, setQuickStats] = useState<QuickStat[]>([]);
@@ -132,6 +133,16 @@ export default function SuperAdminDashboard() {
     displayName: string;
     avatarUrl: string;
   } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    profileUpdateService.getPendingCount().then((count) => {
+      if (active) setProfileUpdateRequestsCount(count);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Calculate real database size
   const calculateDatabaseSize = () => {
@@ -465,7 +476,7 @@ export default function SuperAdminDashboard() {
     { id: 'dashboard', label: 'Dashboard', icon: BarChart3, description: 'Overview & Analytics' },
     { id: 'messages', label: 'My Messages', icon: MessageSquare, description: 'My Messages', badge: myUnreadCount > 0 ? myUnreadCount : undefined },
     { id: 'registration-requests', label: 'Registration Requests', icon: UserPlus, description: 'Approve Registrations', badge: registrationRequestsCount > 0 ? registrationRequestsCount : undefined },
-    { id: 'profile-requests', label: 'Profile Requests', icon: UserCheck, description: 'Approve Changes', badge: profileUpdateService.getPendingCount() > 0 ? profileUpdateService.getPendingCount() : undefined },
+    { id: 'profile-requests', label: 'Profile Requests', icon: UserCheck, description: 'Approve Changes', badge: profileUpdateRequestsCount > 0 ? profileUpdateRequestsCount : undefined },
     { id: 'users', label: 'User Management', icon: Users, description: 'Players & Admins' },
     { id: 'admin-management', label: 'Admin Management', icon: Shield, description: 'Add/Manage Admins' },
     { id: 'announcements', label: 'Announcements', icon: Megaphone, description: 'Manage Announcements' },

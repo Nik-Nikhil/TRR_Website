@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useLayoutEffect, useState } from 'react'
+import { useMemo, useRef, useLayoutEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 
 type Team = { id?: string; name?: string; color?: string }
@@ -15,7 +15,7 @@ function teamById(teams: Team[] = [], id?: string | null) {
   return teams.find(t => t.id === id) ?? null
 }
 
-function getMatchY(roundIndex: number, matchIndex: number, rounds: Round[], cache: Map<string, number>, STACK: number) {
+function getMatchY(roundIndex: number, matchIndex: number, rounds: Round[], cache: Map<string, number>, STACK: number): number {
   const match = rounds[roundIndex].matches[matchIndex]
 
   // Winner node → center of column
@@ -37,14 +37,14 @@ function getMatchY(roundIndex: number, matchIndex: number, rounds: Round[], cach
     .map(pid => prevRounds.flatMap(r => r.matches).find(m => m.id === pid))
     .filter(Boolean) as Match[]
 
-  const parentYs = parents.map(p => {
+  const parentYs: number[] = parents.map(p => {
     if (cache.has(p.id)) return cache.get(p.id)!
     const rIdx = prevRounds.findIndex(r => r.matches.some(m => m.id === p.id))
     const mIdx = prevRounds[rIdx].matches.findIndex(m => m.id === p.id)
     return getMatchY(rIdx, mIdx, rounds, cache, STACK)
   })
 
-  const y = parentYs.length === 1 ? parentYs[0] : (parentYs[0] + parentYs[1]) / 2
+  const y: number = parentYs.length === 1 ? parentYs[0] : (parentYs[0] + parentYs[1]) / 2
   cache.set(match.id, y)
   return y
 }
@@ -80,7 +80,7 @@ function useNodePositions() {
   }
 }
 
-function MatchNode({ id, teams, winner, register, isGrandFinal, teamsMeta }: { id: string; teams: (Team | null)[]; winner?: string; isGrandFinal?: boolean; register: (id: string, el: HTMLElement | null) => void; teamsMeta?: Team[] }) {
+function MatchNode({ id, teams, winner, register, isGrandFinal }: { id: string; teams: (Team | null)[]; winner?: string; isGrandFinal?: boolean; register: (id: string, el: HTMLElement | null) => void }) {
   return (
     <motion.div ref={el => register(id, el)} whileHover={{ scale: 1.03, boxShadow: '0 8px 30px rgba(0,0,0,0.5)' }} className="rounded-lg border border-slate-500/40 bg-slate-800 shadow-xl overflow-hidden" style={{ width: CARD_W, height: CARD_H }}>
       <div className="flex flex-col h-full divide-y divide-slate-600/30">
@@ -235,7 +235,7 @@ export default function InteractiveBracket({ data, compact = false }: { data: an
                   <div className="relative" style={{ width: CARD_W, height: colHeight }}>
                     {r.matches.map((m, mi) => (
                       <div key={m.id} style={{ position: 'absolute', top: getMatchY(ri, mi, rounds, cache, STACK) }}>
-                        <MatchNode id={m.id} teams={(m.teams ?? []).map((t: string | null) => teamById(teamsMeta, t))} winner={m.winner} register={register} teamsMeta={teamsMeta} />
+                        <MatchNode id={m.id} teams={(m.teams ?? []).map((t: string | null) => teamById(teamsMeta, t))} winner={m.winner} register={register} />
                       </div>
                     ))}
                   </div>

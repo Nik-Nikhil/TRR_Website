@@ -9,24 +9,121 @@ import playerBanService from '../services/playerBanService';
 import captainService from '../services/captainService';
 import { getMedalFromMMR } from '../utils/mmrToMedal';
 
+type EditedPlayerData = {
+  bio: string;
+  currentMedalLabel: string;
+  currentMMR: string;
+  peakMedalLabel: string;
+  peakMMR: string;
+  realName: string;
+  roles: string[];
+};
+
+function getEditedPlayerData(player: Player): EditedPlayerData {
+  return {
+    bio: player.bio || '',
+    currentMedalLabel: player.currentMedalLabel || '',
+    currentMMR: player.currentMMR?.toString() || '',
+    peakMedalLabel: player.peakMedalLabel || '',
+    peakMMR: player.peakMMR?.toString() || '',
+    realName: player.realName || '',
+    roles: player.roles?.map(role => role.label) || [],
+  };
+}
+
+function MedalDisplay({ mmr, type }: { mmr?: number; type: 'current' | 'peak' }) {
+  if (!mmr) {
+    return (
+      <div className="flex items-center gap-3 p-4 bg-gray-700/30 rounded-xl border border-gray-600/30">
+        <div className="w-16 h-16 bg-gray-600/50 rounded-full flex items-center justify-center">
+          <img src="/medals/Uncalibrated.png" alt="Uncalibrated" className="w-12 h-12 opacity-60" />
+        </div>
+        <div>
+          <p className="text-gray-400 text-sm font-medium">{type === 'current' ? 'Current Rank' : 'Peak Rank'}</p>
+          <p className="text-gray-500 text-lg font-bold">Uncalibrated</p>
+          <p className="text-gray-600 text-sm">No MMR data</p>
+        </div>
+      </div>
+    );
+  }
+
+  const medalInfo = getMedalFromMMR(mmr);
+  const medalImagePath = `/medals/${medalInfo.id}.png`;
+  const getColorScheme = (medalId: string) => {
+    if (medalId.includes('Herald')) return { bg: 'from-orange-900/20 to-red-900/20', border: 'border-orange-500/30', text: 'text-orange-300', glow: 'shadow-orange-500/20' };
+    if (medalId.includes('Guardian')) return { bg: 'from-green-900/20 to-emerald-900/20', border: 'border-green-500/30', text: 'text-green-300', glow: 'shadow-green-500/20' };
+    if (medalId.includes('Crusader')) return { bg: 'from-yellow-900/20 to-amber-900/20', border: 'border-yellow-500/30', text: 'text-yellow-300', glow: 'shadow-yellow-500/20' };
+    if (medalId.includes('Archon')) return { bg: 'from-blue-900/20 to-cyan-900/20', border: 'border-blue-500/30', text: 'text-blue-300', glow: 'shadow-blue-500/20' };
+    if (medalId.includes('Legend')) return { bg: 'from-purple-900/20 to-violet-900/20', border: 'border-purple-500/30', text: 'text-purple-300', glow: 'shadow-purple-500/20' };
+    if (medalId.includes('Ancient')) return { bg: 'from-pink-900/20 to-rose-900/20', border: 'border-pink-500/30', text: 'text-pink-300', glow: 'shadow-pink-500/20' };
+    if (medalId.includes('Divine')) return { bg: 'from-indigo-900/20 to-blue-900/20', border: 'border-indigo-500/30', text: 'text-indigo-300', glow: 'shadow-indigo-500/20' };
+    if (medalId.includes('Immortal')) return { bg: 'from-red-900/20 to-orange-900/20', border: 'border-red-500/30', text: 'text-red-300', glow: 'shadow-red-500/20' };
+    return { bg: 'from-gray-900/20 to-slate-900/20', border: 'border-gray-500/30', text: 'text-gray-300', glow: 'shadow-gray-500/20' };
+  };
+  const colors = getColorScheme(medalInfo.id);
+
+  return (
+    <div className={`relative flex items-center gap-4 p-4 bg-gradient-to-r ${colors.bg} rounded-xl border ${colors.border} backdrop-blur-sm hover:scale-[1.02] transition-all duration-300 ${colors.glow} hover:shadow-lg`}>
+      <div className="relative">
+        <div className="w-16 h-16 rounded-full bg-black/20 flex items-center justify-center p-1">
+          <img
+            src={medalImagePath}
+            alt={medalInfo.label}
+            className="w-14 h-14 object-contain"
+            onError={(e) => {
+              e.currentTarget.src = "/medals/Uncalibrated.png";
+            }}
+          />
+        </div>
+        {type === 'peak' && (
+          <div className="absolute -top-1 -right-1 w-6 h-6 bg-yellow-500 rounded-full flex items-center justify-center">
+            <Star className="w-3 h-3 text-yellow-900" />
+          </div>
+        )}
+      </div>
+      <div className="flex-1">
+        <p className="text-gray-400 text-sm font-medium">{type === 'current' ? 'Current Rank' : 'Peak Rank'}</p>
+        <p className={`${colors.text} text-lg font-bold`}>{medalInfo.label}</p>
+        <p className="text-gray-300 text-sm font-semibold">{mmr.toLocaleString()} MMR</p>
+      </div>
+      <div className="text-right">
+        <div className={`px-3 py-1 ${colors.bg} rounded-full border ${colors.border}`}>
+          <span className={`text-xs font-bold ${colors.text}`}>
+            {medalInfo.id.includes('Immortal') ? 'TOP TIER' : `${medalInfo.minMMR}-${medalInfo.maxMMR}`}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const PlayerProfile: React.FC = () => {
   const { playerId } = useParams<{ playerId: string }>();
+  return <PlayerProfileContent key={playerId ?? 'missing'} playerId={playerId} />;
+};
+
+const PlayerProfileContent: React.FC<{ playerId?: string }> = ({ playerId }) => {
   const navigate = useNavigate();
-  const [player, setPlayer] = useState<Player | null>(null);
+  const [player, setPlayer] = useState<Player | null>(() =>
+    playerId ? getPlayerById(playerId) ?? null : null
+  );
   const [isEditing, setIsEditing] = useState(false);
-  const [editedData, setEditedData] = useState({
-    bio: '',
-    currentMedalLabel: '',
-    currentMMR: '',
-    peakMedalLabel: '',
-    peakMMR: '',
-    realName: '',
-    roles: [] as string[]
+  const [editedData, setEditedData] = useState<EditedPlayerData>(() => {
+    const initialPlayer = playerId ? getPlayerById(playerId) : undefined;
+    return initialPlayer ? getEditedPlayerData(initialPlayer) : {
+      bio: '',
+      currentMedalLabel: '',
+      currentMMR: '',
+      peakMedalLabel: '',
+      peakMMR: '',
+      realName: '',
+      roles: [],
+    };
   });
   const [roleChangeRequest, setRoleChangeRequest] = useState<string[]>([]);
   const [showRoleChangeModal, setShowRoleChangeModal] = useState(false);
   const [isCaptain, setIsCaptain] = useState(false);
-  const [captainData, setCaptainData] = useState<any>(null);
+  const [captainData, setCaptainData] = useState<Awaited<ReturnType<typeof captainService.getCaptainData>>>(null);
 
   const availableRoles = [
     { id: 'carry', label: 'Carry', iconSrc: '/icons/pos_1.png' },
@@ -36,123 +133,46 @@ export const PlayerProfile: React.FC = () => {
     { id: 'hard_support', label: 'Hard Support', iconSrc: '/icons/pos_5.png' }
   ];
 
-  // Medal Display Component
-  const MedalDisplay = ({ mmr, type }: { mmr?: number; label?: string; type: 'current' | 'peak' }) => {
-    if (!mmr) {
-      return (
-        <div className="flex items-center gap-3 p-4 bg-gray-700/30 rounded-xl border border-gray-600/30">
-          <div className="w-16 h-16 bg-gray-600/50 rounded-full flex items-center justify-center">
-            <img src="/medals/Uncalibrated.png" alt="Uncalibrated" className="w-12 h-12 opacity-60" />
-          </div>
-          <div>
-            <p className="text-gray-400 text-sm font-medium">{type === 'current' ? 'Current Rank' : 'Peak Rank'}</p>
-            <p className="text-gray-500 text-lg font-bold">Uncalibrated</p>
-            <p className="text-gray-600 text-sm">No MMR data</p>
-          </div>
-        </div>
-      );
-    }
-
-    const medalInfo = getMedalFromMMR(mmr);
-    const medalImagePath = `/medals/${medalInfo.id}.png`;
-    
-    // Color scheme based on medal tier
-    const getColorScheme = (medalId: string) => {
-      if (medalId.includes('Herald')) return { bg: 'from-orange-900/20 to-red-900/20', border: 'border-orange-500/30', text: 'text-orange-300', glow: 'shadow-orange-500/20' };
-      if (medalId.includes('Guardian')) return { bg: 'from-green-900/20 to-emerald-900/20', border: 'border-green-500/30', text: 'text-green-300', glow: 'shadow-green-500/20' };
-      if (medalId.includes('Crusader')) return { bg: 'from-yellow-900/20 to-amber-900/20', border: 'border-yellow-500/30', text: 'text-yellow-300', glow: 'shadow-yellow-500/20' };
-      if (medalId.includes('Archon')) return { bg: 'from-blue-900/20 to-cyan-900/20', border: 'border-blue-500/30', text: 'text-blue-300', glow: 'shadow-blue-500/20' };
-      if (medalId.includes('Legend')) return { bg: 'from-purple-900/20 to-violet-900/20', border: 'border-purple-500/30', text: 'text-purple-300', glow: 'shadow-purple-500/20' };
-      if (medalId.includes('Ancient')) return { bg: 'from-pink-900/20 to-rose-900/20', border: 'border-pink-500/30', text: 'text-pink-300', glow: 'shadow-pink-500/20' };
-      if (medalId.includes('Divine')) return { bg: 'from-indigo-900/20 to-blue-900/20', border: 'border-indigo-500/30', text: 'text-indigo-300', glow: 'shadow-indigo-500/20' };
-      if (medalId.includes('Immortal')) return { bg: 'from-red-900/20 to-orange-900/20', border: 'border-red-500/30', text: 'text-red-300', glow: 'shadow-red-500/20' };
-      return { bg: 'from-gray-900/20 to-slate-900/20', border: 'border-gray-500/30', text: 'text-gray-300', glow: 'shadow-gray-500/20' };
-    };
-
-    const colors = getColorScheme(medalInfo.id);
-
-    return (
-      <div className={`relative flex items-center gap-4 p-4 bg-gradient-to-r ${colors.bg} rounded-xl border ${colors.border} backdrop-blur-sm hover:scale-[1.02] transition-all duration-300 ${colors.glow} hover:shadow-lg`}>
-        <div className="relative">
-          <div className="w-16 h-16 rounded-full bg-black/20 flex items-center justify-center p-1">
-            <img 
-              src={medalImagePath} 
-              alt={medalInfo.label} 
-              className="w-14 h-14 object-contain"
-              onError={(e) => {
-                e.currentTarget.src = "/medals/Uncalibrated.png";
-              }}
-            />
-          </div>
-          {type === 'peak' && (
-            <div className="absolute -top-1 -right-1 w-6 h-6 bg-yellow-500 rounded-full flex items-center justify-center">
-              <Star className="w-3 h-3 text-yellow-900" />
-            </div>
-          )}
-        </div>
-        <div className="flex-1">
-          <p className="text-gray-400 text-sm font-medium">{type === 'current' ? 'Current Rank' : 'Peak Rank'}</p>
-          <p className={`${colors.text} text-lg font-bold`}>{medalInfo.label}</p>
-          <p className="text-gray-300 text-sm font-semibold">{mmr.toLocaleString()} MMR</p>
-        </div>
-        <div className="text-right">
-          <div className={`px-3 py-1 ${colors.bg} rounded-full border ${colors.border}`}>
-            <span className={`text-xs font-bold ${colors.text}`}>
-              {medalInfo.id.includes('Immortal') ? 'TOP TIER' : `${medalInfo.minMMR}-${medalInfo.maxMMR}`}
-            </span>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
   // Get current user from auth service
   const currentUser = AuthService.getCurrentUser();
   const isAuthenticated = AuthService.isSessionValid();
+  const currentUserType = currentUser?.type;
+  const currentPlayerId = currentUserType === 'player' ? currentUser.playerId : undefined;
 
   useEffect(() => {
     // Check if user is logged in
-    if (!isAuthenticated || !currentUser || currentUser.type !== 'player') {
+    if (!isAuthenticated || currentUserType !== 'player') {
       navigate('/player-login');
       return;
     }
 
-    if (playerId) {
-      const foundPlayer = getPlayerById(playerId);
-      if (!foundPlayer) {
-        navigate('/player-login');
-        return;
-      }
-      
-      // Check if user can access this profile
-      if (currentUser.playerId !== playerId) {
-        navigate(`/profile/${currentUser.playerId}`);
-        return;
-      }
-
-      setPlayer(foundPlayer);
-      setEditedData({
-        bio: foundPlayer.bio || '',
-        currentMedalLabel: foundPlayer.currentMedalLabel || '',
-        currentMMR: foundPlayer.currentMMR?.toString() || '',
-        peakMedalLabel: foundPlayer.peakMedalLabel || '',
-        peakMMR: foundPlayer.peakMMR?.toString() || '',
-        realName: foundPlayer.realName || '',
-        roles: foundPlayer.roles?.map(role => role.label) || []
-      });
-
-      // Check captain status
-      const checkCaptainStatus = async () => {
-        const captainStatus = await captainService.isCaptain(playerId);
-        setIsCaptain(captainStatus);
-        if (captainStatus) {
-          const captainInfo = await captainService.getCaptainData(playerId);
-          setCaptainData(captainInfo);
-        }
-      };
-      checkCaptainStatus();
+    if (!playerId || !getPlayerById(playerId)) {
+      navigate('/player-login');
+      return;
     }
-  }, [playerId, isAuthenticated, currentUser, navigate]);
+
+    // Check if user can access this profile
+    if (currentPlayerId !== playerId) {
+      navigate(`/profile/${currentPlayerId}`);
+      return;
+    }
+
+    let active = true;
+    const checkCaptainStatus = async () => {
+      const captainStatus = await captainService.isCaptain(playerId);
+      if (!active) return;
+      setIsCaptain(captainStatus);
+      if (captainStatus) {
+        const captainInfo = await captainService.getCaptainData(playerId);
+        if (active) setCaptainData(captainInfo);
+      }
+    };
+    void checkCaptainStatus();
+
+    return () => {
+      active = false;
+    };
+  }, [playerId, isAuthenticated, currentPlayerId, currentUserType, navigate]);
 
   if (!player) {
     return (
@@ -403,15 +423,7 @@ export const PlayerProfile: React.FC = () => {
                       <button
                         onClick={() => {
                           setIsEditing(false);
-                          setEditedData({
-                            bio: player.bio || '',
-                            currentMedalLabel: player.currentMedalLabel || '',
-                            currentMMR: player.currentMMR?.toString() || '',
-                            peakMedalLabel: player.peakMedalLabel || '',
-                            peakMMR: player.peakMMR?.toString() || '',
-                            realName: player.realName || '',
-                            roles: player.roles?.map(role => role.label) || []
-                          });
+                          setEditedData(getEditedPlayerData(player));
                         }}
                         className="flex items-center space-x-2 px-4 py-2 bg-gray-600/80 hover:bg-gray-600 text-white rounded-lg transition-colors backdrop-blur-sm"
                       >
@@ -485,13 +497,11 @@ export const PlayerProfile: React.FC = () => {
                     {/* Medal Displays */}
                     <div className="space-y-4 mb-6">
                       <MedalDisplay 
-                        mmr={player.currentMMR} 
-                        label={player.currentMedalLabel} 
+                        mmr={player.currentMMR}
                         type="current" 
                       />
                       <MedalDisplay 
-                        mmr={player.peakMMR} 
-                        label={player.peakMedalLabel} 
+                        mmr={player.peakMMR}
                         type="peak" 
                       />
                     </div>

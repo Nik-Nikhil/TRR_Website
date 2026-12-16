@@ -3,7 +3,7 @@ import { useToast } from "../hooks/useToast";
 import ToastContainer from "../components/ui/ToastContainer";
 import MessageModal from "../components/ui/MessageModal";
 import adminService from "../services/adminService";
-import { Github, Twitch, ChevronLeft, ChevronRight } from "lucide-react";
+import { Github, MessageSquare, ChevronLeft, ChevronRight } from "lucide-react";
 
 /* ─── palette ─────────────────────────────────────────── */
 const G = {
@@ -102,7 +102,6 @@ function AdminCard({ m, accent, accentFaint: _accentFaint, accentBorder: _accent
   const [hovered, setHovered] = useState(false);
   const [btnHover, setBtnHover] = useState(false);
   const col = m.nameColor || accent;
-  const roleLabel = m.tag ?? m.role;
 
   return (
     <article
@@ -241,23 +240,6 @@ function AdminCard({ m, accent, accentFaint: _accentFaint, accentBorder: _accent
         </div>
       </div>
     </article>
-  );
-}
-
-/* ─── section header ─────────────────────────────────── */
-function SectionHeader({ label, accent }: { label: string; accent: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
-      <div style={{ flex: 1, height: 1,
-        background: `linear-gradient(90deg, transparent, ${accent}44)` }} />
-      <h2 style={{ fontSize: 11, fontWeight: 800,
-        letterSpacing: "0.22em", textTransform: "uppercase", color: accent,
-        textShadow: `0 0 14px ${accent}55`, margin: 0, whiteSpace: "nowrap" }}>
-        {label}
-      </h2>
-      <div style={{ flex: 1, height: 1,
-        background: `linear-gradient(90deg, ${accent}44, transparent)` }} />
-    </div>
   );
 }
 

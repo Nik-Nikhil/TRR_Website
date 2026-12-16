@@ -1523,13 +1523,29 @@ export default function AllPlayersPage() {
   // Back to the first column when the list changes.
   useEffect(() => {
     rosterRef.current?.scrollTo({ left: 0 });
-    setHover(null);
   }, [query, role, medal, byMmr]);
+
+  const updateQuery = (value: string) => {
+    setHover(null);
+    setQuery(value);
+  };
+  const updateOrder = (value: boolean) => {
+    setHover(null);
+    setByMmr(value);
+  };
+  const updateRole = (value: (typeof ROLES)[number]) => {
+    setHover(null);
+    setRole(current => current?.pos === value.pos ? null : value);
+  };
+  const updateMedal = (value: string) => {
+    setHover(null);
+    setMedal(current => current === value ? null : value);
+  };
 
   const nudge = (dir: 1 | -1) =>
     rosterRef.current?.scrollBy({ left: dir * rosterRef.current.clientWidth * 0.8, behavior: "smooth" });
 
-  const clearAll = () => { setQuery(""); setRole(null); setMedal(null); };
+  const clearAll = () => { setHover(null); setQuery(""); setRole(null); setMedal(null); };
   const filtered = !!(query || role || medal);
 
   // The roster uses all the sky above the lake. The lake is the bottom ~14.5% of the 16:9 picture.
@@ -1612,12 +1628,12 @@ export default function AllPlayersPage() {
               <div className="flex items-center gap-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-300 pointer-events-none" />
-                  <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search players…" aria-label="Search players"
+                  <input value={query} onChange={e => updateQuery(e.target.value)} placeholder="Search players…" aria-label="Search players"
                     className="h-10 w-56 sm:w-72 pl-9 pr-8 rounded-xl text-sm text-white placeholder:text-white/45 bg-black/40 border border-white/15 focus:outline-none focus:border-amber-300" />
                   <AnimatePresence>
                     {query && (
                       <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                        onClick={() => setQuery("")} aria-label="Clear search"
+                        onClick={() => updateQuery("")} aria-label="Clear search"
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/60 cursor-pointer">
                         <X className="w-4 h-4" />
                       </motion.button>
@@ -1627,7 +1643,7 @@ export default function AllPlayersPage() {
 
                 <div className="flex h-10 rounded-xl overflow-hidden border border-white/15 bg-black/40 text-xs font-semibold" role="group" aria-label="Order">
                   {([["Shuffled", false], ["By MMR", true]] as const).map(([label, value]) => (
-                    <button key={label} type="button" onClick={() => setByMmr(value)} aria-pressed={byMmr === value}
+                    <button key={label} type="button" onClick={() => updateOrder(value)} aria-pressed={byMmr === value}
                       className={`px-3.5 cursor-pointer transition-colors ${byMmr === value ? "bg-amber-300 text-black" : "text-white/80 hover:text-white"}`}>
                       {label}
                     </button>
@@ -1643,7 +1659,7 @@ export default function AllPlayersPage() {
                 {ROLES.map(r => (
                   <FilterChip key={r.label} label={r.label} icon={`/icons/pos_${r.pos}.png`}
                     count={players.filter(p => hasRole(p, r)).length}
-                    active={role?.pos === r.pos} onClick={() => setRole(role?.pos === r.pos ? null : r)} />
+                    active={role?.pos === r.pos} onClick={() => updateRole(r)} />
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1651,7 +1667,7 @@ export default function AllPlayersPage() {
                 {MEDALS.map(m => (
                   <FilterChip key={m} label={m} icon={`/medals/${m === "Immortal" ? m : `${m}_5`}.png`}
                     count={players.filter(p => hasMedal(p, m)).length}
-                    active={medal === m} onClick={() => setMedal(medal === m ? null : m)} />
+                    active={medal === m} onClick={() => updateMedal(m)} />
                 ))}
               </div>
             </div>

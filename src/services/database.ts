@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { players } from '../data/players';
+import type { PlayerHero } from '../data/players';
 
 // Database service for handling all database operations
 export class DatabaseService {
@@ -277,7 +278,9 @@ export class DatabaseService {
       console.log('[DatabaseService] Authentication successful!');
 
       // Don't return password in response
-      const { password: _, ...adminData } = admin.data;
+      const adminData = Object.fromEntries(
+        Object.entries(admin.data).filter(([key]) => key !== 'password')
+      );
       return { success: true, data: adminData };
     } catch (error) {
       console.error('[DatabaseService] Error authenticating admin:', error);
@@ -478,10 +481,10 @@ export class DatabaseService {
     avatarUrl: string;
     preferredRoles: string[];
     pingRange: string;
-    seasonBadges: any[];
+    seasonBadges: string[];
     hasWonCup: boolean;
     roles: { iconSrc: string; label: string }[];
-    favoriteHeroes: any[];
+    favoriteHeroes: PlayerHero[];
   }) {
     try {
       // Generate a unique ID for the new player

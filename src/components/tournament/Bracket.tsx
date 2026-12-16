@@ -540,7 +540,6 @@ export default function BracketDotaStyle({ data, compact = false }: { data: Brac
   useInjectFonts()
   // Re-measure whenever `data` changes, not just once on mount.
   const { pos, ready, register } = useNodePositions([data])
-  const navigate = useNavigate()
 
   const STACK = CARD_H + ROW_GAP
   const GF_HEADER_WIDTH = CARD_W * 1.3
