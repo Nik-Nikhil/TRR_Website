@@ -870,12 +870,14 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
   const lbWinner = data.lowerBracket.rounds.flatMap(r => r.matches).find(m => m.id === "LB_WINNER_M1")
 
   // We still track dropout data for flow connectors (dropout → LB R1)
-  const dropoutGroups = useMemo(() => {
+  const dropoutGroups = (() => {
     if (!lbR1) return []
+
+    const upperMatches = data.upperBracket.rounds.flatMap(r => r.matches)
     return lbR1.matches.map((lbMatch, lbIdx) => {
       const dropoutTeams: Team[] = []
       lbMatch.from?.forEach(ubId => {
-        const ubM = data.upperBracket.rounds.flatMap(r => r.matches).find(m => m.id === ubId)
+        const ubM = upperMatches.find(m => m.id === ubId)
         if (!ubM) return
         const loser = ubM.teams?.find(tid => tid !== ubM.winner)
         const team = loser ? teamById(data.teams, loser) : null
@@ -883,9 +885,9 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
       })
       return { groupId: `DROPOUT_GROUP_${lbIdx}`, teams: dropoutTeams, lbMatchId: lbMatch.id, lbMatchIndex: lbIdx }
     })
-  }, [data, lbR1])
+  })()
 
-  const flows = useMemo<Flow[]>(() => {
+  const flows = (() => {
     const f: Flow[] = []
 
     const walkBracket = (rounds: Round[]) => {
@@ -900,8 +902,10 @@ export default function BracketDotaStyle({ data }: { data: BracketData }) {
           // Find which next-round match this match feeds into via the `from` field
           // Fall back to Math.floor(idx/2) for brackets that don't specify `from`
           const idx = r.matches.indexOf(m)
-          const to = next.matches.find(nm => nm.from?.includes(m.id))
-            ?? next.matches[Math.floor(idx / 2)]
+          let to = next.matches.find(nm => nm.from?.includes(m.id))
+          if (!to) {
+            to = next.matches[Math.floor(idx / 2)]
+          }
           if (!to) return
           f.push({
             from: m.id,

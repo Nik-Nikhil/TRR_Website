@@ -34,8 +34,8 @@ const STEP_SECONDS = 5;
 
 const STYLES = `
 @keyframes trr-shine { 0%,55% { background-position: 120% 0 } 100% { background-position: -120% 0 } }
-@keyframes trr-beam { 0%,100% { opacity: .35; transform: translateX(-50%) scaleX(1) } 50% { opacity: .8; transform: translateX(-50%) scaleX(1.5) } }
-@keyframes trr-pulse { 0%,100% { opacity: .6; transform: scale(.94) } 50% { opacity: 1; transform: scale(1.08) } }
+@keyframes trr-beam { 0%,100% { opacity: .2; transform: translateX(-50%) scaleX(1) } 50% { opacity: .45; transform: translateX(-50%) scaleX(1.3) } }
+@keyframes trr-pulse { 0%,100% { opacity: .5; transform: scale(.96) } 50% { opacity: .8; transform: scale(1.05) } }
 .trr-title {
   background-image: linear-gradient(105deg, transparent 40%, #fff 50%, transparent 60%),
     linear-gradient(180deg, #fffdf5 20%, #fde68a 60%, #d99a2b 100%);
@@ -113,7 +113,7 @@ function useCoverSize(src: string) {
   return [ref, size] as const;
 }
 
-/** Radiant: green leaves fall on the left. Dire: bats rise and dead leaves fall on the right. */
+/** Radiant: a few green leaves fall on the left. Dire: a few bats rise and dead leaves fall on the right. */
 function FactionWisps() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -125,21 +125,21 @@ function FactionWisps() {
     let w = 0;
     let h = 0;
     let raf = 0;
-    const DEAD_COLORS = ["#a0622d", "#c47a2c", "#7a4a26", "#9b3d1e"];
+    // One muted colour per side, so the scene stays calm.
+    const DEAD_COLORS = ["#8a5a30", "#a06a30", "#74482a"];
     const spawn = (kind: "leaf" | "bat" | "dead", anywhere = false) => {
       // distance in from the screen edge; keeps each side inside its own territory
-      const edge = Math.random() ** 1.4 * (kind === "leaf" ? 0.34 : 0.28);
+      const edge = Math.random() ** 1.4 * (kind === "leaf" ? 0.3 : 0.24);
       const falling = kind !== "bat"; // leaves and dead leaves fall, only bats rise
-      const brownBat = kind === "bat" && Math.random() < 0.5; // half the bats are brown, the rest red
       return {
         kind,
-        glow: kind === "leaf" ? "#4be04b" : kind === "dead" ? "#5a1c08" : brownBat ? "#c4772a" : "#ff2a0a",
+        glow: kind === "leaf" ? "#3d9a3d" : kind === "dead" ? "#3a1608" : "#7a1a10",
         x: (kind === "leaf" ? edge : 1 - edge) * w,
         y: anywhere ? Math.random() * h : falling ? -12 : h + 12,
-        size: 4 + Math.random() * 5,
-        speed: kind === "bat" ? 0.3 + Math.random() * 0.45 : 0.3 + Math.random() * 0.35,
+        size: 4 + Math.random() * 4,
+        speed: kind === "bat" ? 0.3 + Math.random() * 0.4 : 0.3 + Math.random() * 0.3,
         phase: Math.random() * Math.PI * 2,
-        color: kind === "dead" ? DEAD_COLORS[Math.floor(Math.random() * DEAD_COLORS.length)] : kind === "bat" ? (brownBat ? "#9a6232" : "#e8392a") : "#a8f56f",
+        color: kind === "dead" ? DEAD_COLORS[Math.floor(Math.random() * DEAD_COLORS.length)] : kind === "bat" ? "#b0392c" : "#8fd36a",
       };
     };
     let wisps: ReturnType<typeof spawn>[] = [];
@@ -153,9 +153,9 @@ function FactionWisps() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const small = w < 640;
       wisps = [
-        ...Array.from({ length: small ? 16 : 36 }, () => spawn("leaf", true)),
-        ...Array.from({ length: small ? 8 : 18 }, () => spawn("bat", true)),
-        ...Array.from({ length: small ? 10 : 24 }, () => spawn("dead", true)),
+        ...Array.from({ length: small ? 5 : 10 }, () => spawn("leaf", true)),
+        ...Array.from({ length: small ? 2 : 4 }, () => spawn("bat", true)),
+        ...Array.from({ length: small ? 3 : 7 }, () => spawn("dead", true)),
       ];
     };
 
@@ -174,12 +174,12 @@ function FactionWisps() {
         ctx.translate(p.x, p.y);
         // Green leaves fade in at the top and out at the bottom; bats and dead leaves keep the old fade
         ctx.globalAlpha =
-          p.kind === "leaf"
+          (p.kind === "leaf"
             ? Math.max(0, Math.min(1, p.y / (h * 0.12), (h - p.y) / (h * 0.12)))
-            : Math.max(0, Math.min(1, (p.y / h) * 1.4));
+            : Math.max(0, Math.min(1, (p.y / h) * 1.4))) * 0.85;
         ctx.fillStyle = p.color;
         ctx.shadowColor = p.glow;
-        ctx.shadowBlur = p.kind === "dead" ? 6 : 16;
+        ctx.shadowBlur = p.kind === "dead" ? 3 : 7;
         ctx.beginPath();
         if (p.kind === "bat") {
           // squeezing the width makes the wings flap
@@ -236,7 +236,7 @@ function FactionWisps() {
   return <canvas ref={ref} aria-hidden className="absolute inset-0 w-full h-full pointer-events-none" />;
 }
 
-/** Butterflies wandering over the Radiant side. */
+/** A few butterflies wandering over the Radiant side. */
 function RadiantLife() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -251,14 +251,10 @@ function RadiantLife() {
     // x and y are the home spot, as fractions of the screen, that each creature circles around
     const make = (count: number) =>
       Array.from({ length: count }, (_, i) => ({
-        x: 0.04 + Math.random() * 0.22,
-        y: 0.48 + ((i + Math.random()) / count) * 0.42, // low, among the dark trees
+        x: 0.05 + Math.random() * 0.2,
+        y: 0.5 + ((i + Math.random()) / count) * 0.38, // low, among the dark trees
         phase: Math.random() * Math.PI * 2,
-        size: 5 + Math.random() * 3,
-        // every other butterfly is blue, the rest green
-        ...(i % 2 === 0
-          ? { wing: "#a5f3fc", glow: "#22d3ee", body: "#0f3b3f" }
-          : { wing: "#c6ff8f", glow: "#4be04b", body: "#173b12" }),
+        size: 5 + Math.random() * 2,
       }));
     let butterflies = make(0);
 
@@ -269,7 +265,7 @@ function RadiantLife() {
       canvas.width = w * dpr;
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      butterflies = make(w < 640 ? 4 : 9);
+      butterflies = make(w < 640 ? 2 : 4);
     };
 
     const draw = (time: number) => {
@@ -284,9 +280,10 @@ function RadiantLife() {
         ctx.translate(x, y);
         ctx.rotate(Math.cos(time / 3400 + p.phase) * 0.4);
         ctx.scale(0.2 + 0.8 * Math.abs(Math.sin(time / 110 + p.phase)), 1); // flap
-        ctx.fillStyle = p.wing;
-        ctx.shadowColor = p.glow;
-        ctx.shadowBlur = 12;
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = "#c4f0d2";
+        ctx.shadowColor = "#3fbf8f";
+        ctx.shadowBlur = 5;
         [-1, 1].forEach((side) => {
           ctx.beginPath();
           ctx.moveTo(0, 0);
@@ -295,7 +292,7 @@ function RadiantLife() {
           ctx.fill();
         });
         ctx.shadowBlur = 0;
-        ctx.fillStyle = p.body;
+        ctx.fillStyle = "#173b12";
         ctx.fillRect(-0.7, -s * 0.6, 1.4, s * 1.2); // body
         ctx.restore();
       });
@@ -525,7 +522,7 @@ export default function Home() {
                 {/* Soft hover glow */}
                 <span
                   className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none rounded"
-                  style={{ background: "radial-gradient(ellipse 60% 40% at 50% 70%, rgba(120,200,255,0.12), transparent)" }}
+                  style={{ background: "radial-gradient(ellipse 60% 40% at 50% 70%, rgba(120,200,255,0.07), transparent)" }}
                 />
 
                 {/* Sound state badge */}
@@ -594,10 +591,10 @@ export default function Home() {
         />
       </div>
 
-      {/* Low drifting mist: green on the Radiant bank, red on the Dire bank */}
+      {/* Low drifting mist: faint green on the Radiant bank, faint red on the Dire bank */}
       {[
-        { side: "left-0", core: "rgba(110,230,140,.3)", edge: "rgba(60,180,70,.24)", delay: "0s" },
-        { side: "-right-[12%]", core: "rgba(210,45,25,.2)", edge: "rgba(120,8,10,.24)", delay: "-13s" },
+        { side: "left-0", core: "rgba(110,230,140,.13)", edge: "rgba(60,180,70,.09)", delay: "0s" },
+        { side: "-right-[12%]", core: "rgba(210,45,25,.09)", edge: "rgba(120,8,10,.1)", delay: "-13s" },
       ].map((mist) => (
         <div key={mist.side} aria-hidden className={`absolute bottom-0 ${mist.side} w-[45%] h-[34%] overflow-hidden pointer-events-none`}>
           <div
@@ -613,15 +610,15 @@ export default function Home() {
         </div>
       ))}
 
-      {/* Morning sunlight from the top left, lighting the Radiant tree */}
+      {/* Soft morning light from the top left, lighting the Radiant tree */}
       <div
         aria-hidden
         className="absolute inset-0 pointer-events-none"
         style={{
           background:
-            "radial-gradient(ellipse 34% 55% at 0% 0%, rgba(255,244,190,.75), rgba(255,226,140,.3) 45%, transparent 100%)," +
-            "radial-gradient(ellipse 22% 36% at 12% 30%, rgba(255,236,170,.3), transparent)," +
-            "linear-gradient(128deg, transparent 8%, rgba(255,240,180,.2) 13%, transparent 19%, rgba(255,240,180,.16) 25%, transparent 33%)",
+            "radial-gradient(ellipse 34% 55% at 0% 0%, rgba(255,244,190,.4), rgba(255,226,140,.14) 45%, transparent 100%)," +
+            "radial-gradient(ellipse 22% 36% at 12% 30%, rgba(255,236,170,.12), transparent)," +
+            "linear-gradient(128deg, transparent 8%, rgba(255,240,180,.08) 13%, transparent 19%, rgba(255,240,180,.06) 25%, transparent 33%)",
           maskImage: "linear-gradient(to right, #000 25%, transparent 50%)",
           WebkitMaskImage: "linear-gradient(to right, #000 25%, transparent 50%)",
           mixBlendMode: "screen",
@@ -631,12 +628,12 @@ export default function Home() {
       {/* Crimson lightning */}
       <DireLightning className="absolute right-0 top-0 w-1/2" style={{ height: y(600) }} />
 
-      {/* Pulsing light beam between the pillars */}
+      {/* Faint light beam between the pillars */}
       <div
         aria-hidden
-        className="trr-beam absolute left-1/2 inset-y-0 w-24 pointer-events-none"
+        className="trr-beam absolute left-1/2 inset-y-0 w-20 pointer-events-none"
         style={{
-          background: "radial-gradient(closest-side, rgba(253,224,130,.45), transparent)",
+          background: "radial-gradient(closest-side, rgba(253,224,130,.26), transparent)",
           transform: "translateX(-50%)",
           mixBlendMode: "screen",
         }}
@@ -662,11 +659,11 @@ export default function Home() {
               style={{ left: `${AEGIS.x * 100}%`, top: `${AEGIS.y * 100}%`, width: `${AEGIS.size * 100}%`, translate: "-50% -50%" }}
               title="Drag to rotate"
             >
-              {/* glows brighter on "Lift the Aegis" */}
+              {/* glows a little brighter on "Lift the Aegis" */}
               <div
-                className={`absolute inset-0 transition-transform duration-700 ${step === 3 ? "scale-150" : ""}`}
+                className={`absolute inset-0 transition-transform duration-700 ${step === 3 ? "scale-125" : ""}`}
               >
-                <div className="trr-pulse w-full h-full rounded-full bg-[radial-gradient(closest-side,rgba(255,214,110,0.6),rgba(251,191,36,0.15)_55%,transparent)]" />
+                <div className="trr-pulse w-full h-full rounded-full bg-[radial-gradient(closest-side,rgba(255,214,110,0.34),rgba(251,191,36,0.08)_55%,transparent)]" />
               </div>
               <div className="relative w-full h-full">
                 <TrophyCanvas />

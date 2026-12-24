@@ -25,7 +25,7 @@ import {
   ChevronRight,
   type LucideIcon,
 } from "lucide-react";
-import WaterBackdrop from "../components/3d/WaterBackdrop";
+import RiverWaterThree from "../components/3d/RiverWater";
 
 /* -------------------------------------------------------------------------- */
 /*  Data                                                                      */
@@ -56,38 +56,31 @@ const TONE: Record<Tone, string> = {
 
 const BG = "/8.jpg";
 
-// Box that contains the whole river on 8.jpg, as fractions of the picture (the 1920x1080 file,
-// black bars included). x = centre line, top/bottom = where the water starts and ends,
-// halfWidth = half of its width. topWidth 1 = the water is the full width of the box all the
-// way up, so the outline below decides the shape, not the canvas.
-const WATER = { x: 0.4458, top: 0.553, bottom: 0.83, halfWidth: 0.278, topWidth: 1 };
-
 // The river's waterline traced from 8.jpg, in picture pixels (1920 x 1080). Each list is one
-// patch of water, clockwise from its left tip. Two patches because the pillar and the
-// urn stand in the middle of the water. To pull the edge onto the bank, move a point.
+// patch of water, clockwise from its left tip. Three patches: the pillar and the urn stand in
+// the middle of the water, so the near pool is split in two, and the far channel behind the
+// rocks is its own thin patch. To pull an edge onto the bank, move a point.
 const RIVER_PX: [number, number][][] = [
-  // the long pool on the left and middle, down to the shore with the purple creature
+  // 1. the long pool on the left and middle, down to the shore with the purple creature
   [
-    [332, 800], [360, 792], [420, 784], [470, 768], [520, 758], [560, 744], [620, 732], [700, 724],
-    [760, 714], [830, 708], [900, 702], [960, 696], [1000, 690], [1050, 674], [1100, 657],
-    [1100, 704], [1070, 708], [1000, 712], [1000, 790], [960, 792], [920, 790], [880, 780],
-    [830, 780], [800, 800], [796, 860], [760, 880], [700, 886], [600, 886], [530, 880],
-    [480, 872], [410, 862], [350, 842],
+    [300, 806], [332, 796], [360, 790], [420, 782], [470, 766], [520, 756], [560, 742], [620, 730],
+    [700, 722], [760, 712], [830, 706], [900, 700], [960, 694], [1000, 688], [1050, 672],
+    [1100, 655], [1100, 704], [1070, 708], [1000, 712], [1000, 790], [960, 792], [920, 790],
+    [880, 780], [830, 780], [800, 800], [796, 860], [760, 880], [700, 886], [600, 888],
+    [530, 884], [480, 876], [410, 866], [350, 848], [310, 828],
   ],
-  // the bright water on the right, between the urn and the stone path
+  // 2. the bright water on the right, between the urn and the stone path
   [
     [1180, 646], [1230, 637], [1290, 627], [1335, 621], [1355, 607], [1380, 607], [1374, 632],
     [1372, 712], [1340, 716], [1270, 734], [1200, 756], [1178, 760],
   ],
+  // 3. the far channel that winds back behind the rocks, up towards the dragon's cliff
+  [
+    [1090, 604], [1150, 596], [1230, 590], [1300, 580], [1360, 566], [1430, 552], [1500, 541],
+    [1558, 535], [1566, 548], [1520, 562], [1450, 578], [1390, 596], [1380, 604], [1335, 616],
+    [1280, 622], [1220, 630], [1150, 644], [1104, 654],
+  ],
 ];
-const RIVER = RIVER_PX.map((poly) => poly.map(([x, y]) => [x / 1920, y / 1080] as [number, number]));
-
-// The water is gold by default (it was made for the Home sunset). This turns it river teal.
-const WATER_TINT = "hue-rotate(135deg) saturate(0.85) brightness(0.9)";
-// How the water mixes with the picture. "overlay" keeps the rocks and shore showing through.
-// Try "screen" for a brighter glow or "soft-light" for a quieter one.
-const WATER_BLEND = "overlay";
-const WATER_OPACITY = 0.85;
 
 const sections: Section[] = [
   {
@@ -171,10 +164,10 @@ const sections: Section[] = [
     hint: "30 minutes late = forfeit",
     icon: Clock,
     tiers: [
-      { label: "Level 1", when: "10 min late", penalty: "30-second draft penalty", tone: "amber" },
-      { label: "Level 2", when: "15 min late", penalty: "70-second draft penalty", tone: "orange" },
-      { label: "Level 3", when: "20 min late", penalty: "110-second draft penalty", tone: "orange" },
-      { label: "Forfeit", when: "30 min late", penalty: "Opposing team is awarded the win", tone: "red" },
+      { label: "Level 1", when: "15 min late", penalty: "30-second draft penalty", tone: "amber" },
+      { label: "Level 2", when: "30 min late", penalty: "70-second draft penalty", tone: "orange" },
+      { label: "Level 3", when: "45 min late", penalty: "110-second draft penalty", tone: "orange" },
+      { label: "Forfeit", when: "60 min late", penalty: "Opposing team is awarded the win", tone: "red" },
     ],
     items: [
       '"GG" should only be typed when your team accepts defeat and wants to end the game. Misuse may lead to penalties.',
@@ -266,7 +259,126 @@ const left = sections.slice(0, 6);
 const right = sections.slice(6, 12);
 
 /* -------------------------------------------------------------------------- */
-/*  Wildlife: ravens in the sky, dragonflies and fireflies by the water       */
+/*  Scene lights: fires, blue flames and magic glow placed on the picture      */
+/* -------------------------------------------------------------------------- */
+
+// The art inside 8.jpg runs from y 92 to y 988 (black bars above and below). The picture is
+// fitted to the screen like "cover". If the lights sit a little too high or low on your screen,
+// change ART_ANCHOR_Y: 0 = picture pinned to the top, 0.5 = centred, 1 = pinned to the bottom.
+const ART_W = 1920;
+const ART_TOP = 92;
+const ART_H = 896;
+const ART_ANCHOR_Y = 0;
+
+type LightKind = "fire" | "cool" | "magic";
+interface Light {
+  x: number; // picture pixels (1920 x 1080 file)
+  y: number;
+  r: number; // glow radius in picture pixels
+  rgb: string;
+  kind: LightKind;
+  delay: number; // seconds, so the flames never flicker in step
+  reflect?: number; // picture pixels below the flame where its reflection falls on the water
+}
+
+const LIGHTS: Light[] = [
+  // orange torches
+  { x: 660, y: 562, r: 150, rgb: "255,140,45", kind: "fire", delay: 0, reflect: 150 },
+  { x: 912, y: 572, r: 125, rgb: "255,140,45", kind: "fire", delay: -0.8, reflect: 150 },
+  { x: 1340, y: 548, r: 60, rgb: "255,135,55", kind: "fire", delay: -1.4 },
+  { x: 1470, y: 548, r: 70, rgb: "255,135,55", kind: "fire", delay: -0.3 },
+  { x: 1783, y: 722, r: 95, rgb: "255,165,55", kind: "fire", delay: -1.1 },
+  { x: 1706, y: 656, r: 55, rgb: "255,165,55", kind: "fire", delay: -0.6 },
+  // the dragon's fire and its cold breath
+  { x: 1385, y: 404, r: 125, rgb: "255,115,45", kind: "fire", delay: -0.2 },
+  { x: 1495, y: 440, r: 115, rgb: "90,190,255", kind: "cool", delay: -1.7 },
+  // lantern on the flying creature
+  { x: 258, y: 236, r: 55, rgb: "255,205,105", kind: "fire", delay: -0.9 },
+  // blue flame urns
+  { x: 1150, y: 688, r: 200, rgb: "70,200,255", kind: "cool", delay: -0.5, reflect: 110 },
+  { x: 1468, y: 606, r: 155, rgb: "70,200,255", kind: "cool", delay: -2.1 },
+  // the spell going off in the middle of the picture
+  { x: 1000, y: 585, r: 95, rgb: "175,230,255", kind: "magic", delay: -0.4 },
+];
+
+function SceneLights() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const scale = box.w && box.h ? Math.max(box.w / ART_W, box.h / ART_H) : 0;
+  const offX = (box.w - ART_W * scale) / 2;
+  const offY = (box.h - ART_H * scale) * ART_ANCHOR_Y;
+
+  return (
+    <div ref={ref} aria-hidden className="absolute inset-0 pointer-events-none overflow-hidden">
+      {scale > 0 &&
+        LIGHTS.map((l, i) => {
+          const cx = offX + l.x * scale;
+          const cy = offY + (l.y - ART_TOP) * scale;
+          const size = l.r * 2 * scale;
+          const core = l.kind === "fire" ? "255,240,200" : "235,250,255";
+          return (
+            <div key={i}>
+              <div
+                className={`trr-light trr-${l.kind}`}
+                style={{
+                  left: cx,
+                  top: cy,
+                  width: size,
+                  height: size,
+                  animationDelay: `${l.delay}s`,
+                  background: `radial-gradient(circle, rgba(${core},0.8) 0, rgba(${l.rgb},0.6) 5%, rgba(${l.rgb},0.22) 24%, rgba(${l.rgb},0.07) 46%, transparent 70%)`,
+                }}
+              />
+              {l.reflect && (
+                <div
+                  className="trr-reflect"
+                  style={{
+                    left: cx,
+                    top: cy + l.reflect * scale * 0.2,
+                    width: size * 0.16,
+                    height: l.reflect * scale,
+                    animationDelay: `${l.delay}s`,
+                    background: `linear-gradient(to bottom, rgba(${l.rgb},0.55), rgba(${l.rgb},0.18) 55%, transparent)`,
+                  }}
+                />
+              )}
+            </div>
+          );
+        })}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Fog and a faint flash behind the clouds                                    */
+/* -------------------------------------------------------------------------- */
+
+function Fog() {
+  return (
+    <div aria-hidden className="absolute inset-0 pointer-events-none overflow-hidden">
+      <div className="trr-flash" />
+      <div className="trr-fog trr-fog-high" />
+      <div className="trr-fog trr-fog-mid" />
+      <div className="trr-fog trr-fog-river" />
+      <div className="trr-fog trr-fog-low" />
+      <div className="trr-haze" />
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Wildlife: dragonflies and fireflies by the water */
 /* -------------------------------------------------------------------------- */
 
 function Wildlife() {
@@ -282,46 +394,25 @@ function Wildlife() {
     let raf = 0;
     const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
-    const makeRaven = (anywhere = false) => {
-      const dir = Math.random() < 0.5 ? 1 : -1;
-      return {
-        dir,
-        x: anywhere ? rand(0, w) : dir === 1 ? -60 : w + 60,
-        y: rand(0.04, 0.3) * h,
-        size: rand(16, 26),
-        speed: rand(0.6, 1.3),
-        phase: rand(0, 6.28),
-        mode: "cruise" as "cruise" | "hunt" | "leave",
-        target: -1, // index into dragonflies while hunting
-        carry: "", // colour of the bug in its beak
-        bob: 1, // 1 = gently bobbing, 0 = flying straight
-        vy: 0,
-      };
-    };
-
     // Dragonflies hover, then dart to a new spot in the side margins.
-    const spot = (left: boolean, top = 0.35) => ({
-      x: (left ? rand(0.03, 0.17) : rand(0.83, 0.97)) * w,
-      y: rand(top, 0.92) * h,
+    const spot = (onLeft: boolean, top = 0.4) => ({
+      x: (onLeft ? rand(0.04, 0.17) : rand(0.83, 0.96)) * w,
+      y: rand(top, 0.9) * h,
     });
-    const DRAGONFLY_COLORS = ["#5eead4", "#c4b5fd", "#f9a8d4", "#fcd34d", "#7dd3fc", "#86efac", "#fdba74", "#fca5a5"];
-    // Reserves start "eaten" (off screen) and fill any free slot, so each side stays full.
-    const makeDragonfly = (i: number, left: boolean, reserve: boolean) => {
-      const p = spot(left);
-      return { left, ...p, tx: p.x, ty: p.y, wait: rand(30, 160), angle: 0, color: DRAGONFLY_COLORS[i % DRAGONFLY_COLORS.length], eaten: reserve, hunted: false, respawn: reserve ? rand(0, 120) : 0, alpha: 1 };
+    const DRAGONFLY_COLORS = ["#5eead4", "#a5b4fc", "#f9a8d4", "#fcd34d", "#7dd3fc", "#86efac"];
+    const makeDragonfly = (i: number, onLeft: boolean) => {
+      const p = spot(onLeft);
+      return { left: onLeft, ...p, tx: p.x, ty: p.y, wait: rand(40, 180), angle: 0, color: DRAGONFLY_COLORS[i % DRAGONFLY_COLORS.length] };
     };
-    let perSide = 5; // most dragonflies visible on one side at a time
-    let huntCooldown = 900; // frames before a raven may hunt again
 
     const makeFirefly = () => ({
       x: rand(0, w),
-      y: rand(0.1, 1) * h,
+      y: rand(0.2, 1) * h,
       phase: rand(0, 6.28),
-      r: rand(1.2, 2.4),
-      speed: rand(0.5, 1.4),
+      r: rand(1.1, 2.1),
+      speed: rand(0.5, 1.2),
     });
 
-    let ravens: ReturnType<typeof makeRaven>[] = [];
     let dragonflies: ReturnType<typeof makeDragonfly>[] = [];
     let fireflies: ReturnType<typeof makeFirefly>[] = [];
 
@@ -333,17 +424,69 @@ function Wildlife() {
       canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const small = w < 640;
-      ravens = Array.from({ length: small ? 3 : 7 }, () => makeRaven(true));
-      perSide = small ? 3 : 5 + Math.floor(rand(0, 2)); // 5 or 6 per side on desktop
-      const reserves = small ? 2 : 4;
+      const perSide = small ? 2 : 3;
       const offset = Math.floor(rand(0, DRAGONFLY_COLORS.length));
-      dragonflies = Array.from({ length: perSide * 2 + reserves }, (_, i) =>
-        makeDragonfly(i + offset, i % 2 === 0, i >= perSide * 2)
-      );
-      huntCooldown = rand(600, 1200);
-      // a little extra, picked at random each time
-      const flies = Math.round(small ? rand(20, 28) : rand(46, 62));
+      dragonflies = Array.from({ length: perSide * 2 }, (_, i) => makeDragonfly(i + offset, i % 2 === 0));
+      const flies = Math.round(small ? rand(10, 14) : rand(20, 28));
       fireflies = Array.from({ length: flies }, makeFirefly);
+    };
+
+    const drawDragonfly = (p: (typeof dragonflies)[number], time: number) => {
+      const flutter = Math.sin(time / 24 + p.tx) * 0.16;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 10;
+
+      // four thin wings with a vein each
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = "rgba(235, 250, 255, 0.55)";
+      ctx.fillStyle = "rgba(210, 240, 255, 0.22)";
+      [-1, 1].forEach((side) => {
+        [
+          { ox: 3, tilt: 0.28 },
+          { ox: -1, tilt: -0.22 },
+        ].forEach(({ ox, tilt }) => {
+          ctx.save();
+          ctx.translate(ox, 0);
+          ctx.rotate(side * (tilt + flutter * (ox > 0 ? 1 : -1)));
+          ctx.beginPath();
+          ctx.ellipse(0, side * 7.2, 2.3, 7.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, side * 1);
+          ctx.lineTo(0, side * 14);
+          ctx.stroke();
+          ctx.restore();
+        });
+      });
+
+      // slim segmented tail
+      ctx.lineCap = "round";
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-16, 0.3);
+      ctx.lineTo(1, 0);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+      [-13, -10, -7, -4].forEach((x) => ctx.fillRect(x, -1, 0.7, 2));
+
+      // thorax, head, eyes
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.ellipse(3, 0, 3.4, 2.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(7.2, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.beginPath();
+      ctx.arc(8.2, -1.3, 1, 0, Math.PI * 2);
+      ctx.arc(8.2, 1.3, 1, 0, Math.PI * 2);
+      ctx.fill();
     };
 
     let last = performance.now();
@@ -352,157 +495,22 @@ function Wildlife() {
       last = time;
       ctx.clearRect(0, 0, w, h);
 
-      huntCooldown -= step;
-      // Ravens cruise, now and then dive at a dragonfly, eat it and fly off
-      ravens.forEach((p, i) => {
-        // sometimes pick a bug to hunt
-        const someoneHunting = ravens.some((r) => r.mode === "hunt");
-        if (p.mode === "cruise" && !someoneHunting && huntCooldown <= 0 && p.x > 40 && p.x < w - 40 && Math.random() < 0.004 * step) {
-          let best = -1;
-          let bestD = Infinity;
-          dragonflies.forEach((d, di) => {
-            if (d.eaten || d.hunted) return;
-            const dist = Math.hypot(d.x - p.x, d.y - p.y);
-            if (dist < bestD) {
-              bestD = dist;
-              best = di;
-            }
-          });
-          if (best >= 0) {
-            p.mode = "hunt";
-            p.target = best;
-            dragonflies[best].hunted = true;
-          }
-        }
-
-        let fast = 1;
-        if (p.mode === "hunt") {
-          const t = dragonflies[p.target];
-          if (!t || t.eaten) {
-            p.mode = "cruise";
-          } else {
-            const dx = t.x - p.x;
-            const dy = t.y - p.y;
-            const dist = Math.hypot(dx, dy) || 1;
-            fast = 2;
-            const sp = 3.4 * step;
-            p.x += (dx / dist) * Math.min(sp, dist);
-            p.y += (dy / dist) * Math.min(sp, dist);
-            p.dir = dx >= 0 ? 1 : -1;
-            if (dist < 14) {
-              // caught it
-              t.eaten = true;
-              t.hunted = false;
-              t.respawn = rand(120, 300);
-              huntCooldown = 1800; // 30 seconds before any raven hunts again
-              p.carry = t.color;
-              p.mode = "leave";
-              p.dir = p.x < w / 2 ? -1 : 1;
-              p.vy = -rand(0.8, 1.5);
-            }
-          }
-        } else if (p.mode === "leave") {
-          fast = 1.4;
-          p.x += p.dir * 2.6 * step;
-          p.y += p.vy * step;
-        } else {
-          p.x += p.dir * p.speed * step;
-        }
-
-        p.bob += ((p.mode === "cruise" ? 1 : 0) - p.bob) * 0.05 * step;
-        const y = p.y + Math.sin(time / 1400 + p.phase) * 14 * p.bob;
-        const s = p.size;
-        const flap = Math.sin((time / 170) * fast + p.phase) * s * 0.9;
-
-        ctx.save();
-        ctx.translate(p.x, y);
-        ctx.scale(p.dir, 1);
-        ctx.fillStyle = "#07090d";
-        ctx.strokeStyle = "rgba(186, 210, 255, 0.55)";
-        ctx.lineWidth = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(s * 0.9, 0); // beak
-        ctx.quadraticCurveTo(s * 0.3, -s * 0.35, 0, -s * 0.15);
-        ctx.quadraticCurveTo(-s * 0.6, -flap - s * 0.3, -s * 1.6, -flap);
-        ctx.quadraticCurveTo(-s * 0.8, -flap * 0.3 + s * 0.2, -s * 0.4, s * 0.15);
-        ctx.lineTo(-s * 1.1, s * 0.3); // tail
-        ctx.lineTo(-s * 0.2, s * 0.3);
-        ctx.quadraticCurveTo(s * 0.2, -flap * 0.4 + s * 0.3, s * 0.3, s * 0.2);
-        ctx.quadraticCurveTo(s * 0.7, s * 0.2, s * 0.9, 0);
-        ctx.fill();
-        ctx.stroke();
-        if (p.carry) {
-          // the bug, still glowing in its beak
-          ctx.shadowColor = p.carry;
-          ctx.shadowBlur = 8;
-          ctx.fillStyle = p.carry;
-          ctx.beginPath();
-          ctx.arc(s * 1.05, s * 0.05, 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-
-        const gone = p.x < -80 || p.x > w + 80 || p.y < -60;
-        if (gone) {
-          if (p.mode === "hunt") dragonflies[p.target].hunted = false;
-          ravens[i] = makeRaven();
-        }
-      });
-
       dragonflies.forEach((p) => {
-        if (p.eaten) {
-          p.respawn -= step;
-          const onLeft = dragonflies.filter((d) => !d.eaten && d.left).length;
-          const onRight = dragonflies.filter((d) => !d.eaten && !d.left).length;
-          if (p.respawn <= 0 && (onLeft < perSide || onRight < perSide)) {
-            p.left = onLeft < onRight ? true : onRight < onLeft ? false : Math.random() < 0.5;
-            // rise up from the bottom edge to a spot in the margin
-            const next = spot(p.left);
-            p.x = next.x;
-            p.y = h + 20;
-            p.tx = next.x;
-            p.ty = next.y;
-            p.angle = -Math.PI / 2;
-            p.alpha = 1;
-            p.wait = rand(120, 240);
-            p.eaten = false;
-          }
-          return;
-        }
-        p.alpha = Math.min(1, p.alpha + 0.02 * step);
         p.wait -= step;
         if (p.wait <= 0) {
           const next = spot(p.left);
           p.tx = next.x;
           p.ty = next.y;
           p.angle = Math.atan2(p.ty - p.y, p.tx - p.x);
-          p.wait = rand(90, 220);
+          p.wait = rand(110, 260);
         }
-        p.x += (p.tx - p.x) * 0.07 * step;
-        p.y += (p.ty - p.y) * 0.07 * step;
-        const buzz = Math.abs(Math.sin(time / 28));
+        p.x += (p.tx - p.x) * 0.06 * step;
+        p.y += (p.ty - p.y) * 0.06 * step;
 
         ctx.save();
-        ctx.globalAlpha = p.alpha;
         ctx.translate(p.x, p.y + Math.sin(time / 260 + p.tx) * 2);
         ctx.rotate(p.angle);
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 10;
-        // two pairs of thin wings
-        ctx.fillStyle = `rgba(220, 245, 255, ${0.3 + buzz * 0.3})`;
-        [-1, 1].forEach((side) => {
-          [3, -2].forEach((offset) => {
-            ctx.beginPath();
-            ctx.ellipse(offset, side * 7, 2.2, 7 + buzz * 2, side * (offset > 0 ? -0.35 : 0.25), 0, Math.PI * 2);
-            ctx.fill();
-          });
-        });
-        // body and head
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-13, -1, 18, 2);
-        ctx.beginPath();
-        ctx.arc(6, 0, 2.6, 0, Math.PI * 2);
-        ctx.fill();
+        drawDragonfly(p, time);
         ctx.restore();
       });
 
@@ -565,6 +573,100 @@ const STYLES = `
 @keyframes trr-travel { from { top: -20% } to { top: 100% } }
 .trr-travel { animation: trr-travel 4.5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .trr-travel { display: none; } }
+
+/* ---- scene lights ---- */
+.trr-light, .trr-reflect { position: absolute; border-radius: 9999px; mix-blend-mode: screen; will-change: opacity, transform; }
+.trr-light { transform: translate(-50%, -50%); }
+.trr-fire  { animation: trr-flicker 2.3s ease-in-out infinite; }
+.trr-cool  { animation: trr-breathe 4.2s ease-in-out infinite; }
+.trr-magic { animation: trr-magic 2.8s ease-in-out infinite; }
+@keyframes trr-flicker {
+  0%, 100% { opacity: .82; transform: translate(-50%, -50%) scale(1); }
+  12% { opacity: 1;   transform: translate(-50%, -50%) scale(1.07); }
+  27% { opacity: .68; transform: translate(-50%, -50%) scale(.95); }
+  41% { opacity: .94; transform: translate(-50%, -50%) scale(1.03); }
+  58% { opacity: .74; transform: translate(-50%, -50%) scale(.97); }
+  73% { opacity: 1;   transform: translate(-50%, -50%) scale(1.09); }
+  88% { opacity: .8;  transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes trr-breathe {
+  0%, 100% { opacity: .68; transform: translate(-50%, -50%) scale(.96); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+}
+@keyframes trr-magic {
+  0%, 100% { opacity: .72; transform: translate(-50%, -50%) scale(.9); }
+  35% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  60% { opacity: .8; transform: translate(-50%, -50%) scale(.98); }
+}
+.trr-reflect { transform: translateX(-50%); filter: blur(4px); opacity: .4; animation: trr-shimmer 3.1s ease-in-out infinite; }
+@keyframes trr-shimmer {
+  0%, 100% { transform: translateX(-50%) scaleX(1);   opacity: .3; }
+  50%      { transform: translateX(-50%) scaleX(1.8); opacity: .6; }
+}
+
+/* ---- fog: each layer is two screens wide and slides one screen, so it loops without a seam ---- */
+.trr-fog {
+  position: absolute; left: 0; width: 200%;
+  background-repeat: repeat-x; background-size: 50% 100%;
+  filter: blur(14px); mix-blend-mode: screen; will-change: transform;
+}
+.trr-fog-high {
+  top: 14%; height: 30%; opacity: .5;
+  background-image:
+    radial-gradient(ellipse 26% 45% at 18% 50%, rgba(170,160,220,.16), transparent 70%),
+    radial-gradient(ellipse 22% 40% at 62% 42%, rgba(150,170,220,.14), transparent 70%),
+    radial-gradient(ellipse 20% 38% at 90% 58%, rgba(170,160,220,.12), transparent 70%);
+  animation: trr-drift 210s linear infinite;
+}
+.trr-fog-mid {
+  top: 36%; height: 30%; opacity: .55;
+  background-image:
+    radial-gradient(ellipse 24% 42% at 12% 55%, rgba(150,185,215,.2), transparent 70%),
+    radial-gradient(ellipse 20% 36% at 50% 48%, rgba(140,170,210,.17), transparent 70%),
+    radial-gradient(ellipse 26% 44% at 82% 56%, rgba(150,185,215,.18), transparent 70%);
+  animation: trr-drift 160s linear infinite reverse;
+}
+.trr-fog-river {
+  top: 56%; height: 24%; opacity: .8;
+  background-image:
+    radial-gradient(ellipse 22% 40% at 14% 55%, rgba(150,215,220,.24), transparent 70%),
+    radial-gradient(ellipse 18% 34% at 44% 48%, rgba(140,205,215,.2), transparent 70%),
+    radial-gradient(ellipse 24% 42% at 76% 58%, rgba(150,215,220,.22), transparent 70%);
+  animation: trr-drift 120s linear infinite;
+}
+.trr-fog-low {
+  top: 72%; height: 22%; opacity: .7;
+  background-image:
+    radial-gradient(ellipse 26% 44% at 20% 55%, rgba(120,200,200,.2), transparent 70%),
+    radial-gradient(ellipse 22% 40% at 58% 50%, rgba(130,205,205,.17), transparent 70%),
+    radial-gradient(ellipse 20% 36% at 88% 58%, rgba(120,200,200,.18), transparent 70%);
+  animation: trr-drift 90s linear infinite reverse;
+}
+@keyframes trr-drift { from { transform: translateX(0) } to { transform: translateX(-50%) } }
+.trr-haze {
+  position: absolute; inset: 0; mix-blend-mode: screen;
+  background: linear-gradient(to top, rgba(40,100,105,.22), rgba(40,100,105,0) 38%);
+}
+
+/* a faint flash of light behind the clouds now and then */
+.trr-flash {
+  position: absolute; left: 0; right: 0; top: 0; height: 58%; opacity: 0; mix-blend-mode: screen;
+  background: radial-gradient(ellipse 45% 70% at 36% 22%, rgba(190,200,255,.28), transparent 70%);
+  animation: trr-flash 47s linear infinite;
+}
+@keyframes trr-flash {
+  0%, 90% { opacity: 0; }
+  91% { opacity: .22; }
+  92% { opacity: .05; }
+  93.5% { opacity: .14; }
+  96% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trr-fire, .trr-cool, .trr-magic, .trr-reflect, .trr-fog { animation: none; }
+  .trr-flash { display: none; }
+}
 `;
 
 const CRITICAL = /forfeit|disqualif|\bban(s|ned)?\b|penalt|penalis/i;
@@ -1088,15 +1190,8 @@ export default function RulesPage() {
         className="fixed inset-0 top-16 overflow-hidden"
         style={{ fontFamily: "'Inter', sans-serif" }}
       >
-        {/* Background picture with the live 3D water over the river */}
-        <WaterBackdrop
-          src={BG}
-          water={WATER}
-          outline={RIVER}
-          tint={WATER_TINT}
-          opacity={WATER_OPACITY}
-          blend={WATER_BLEND}
-        />
+        {/* Background picture with a live shader river: refraction, ripples, glints and reflections */}
+        <RiverWaterThree src={BG} polys={RIVER_PX} lights={LIGHTS} anchorY={ART_ANCHOR_Y} still={!!reduceMotion} />
 
         <div
           className={`absolute inset-0 pointer-events-none transition-opacity duration-700 ${showcase ? "opacity-0" : ""}`}
@@ -1107,6 +1202,11 @@ export default function RulesPage() {
         />
 
         <style>{STYLES}</style>
+
+        {/* drifting fog, then the fire and blue-flame glow on top of it */}
+        <Fog />
+        <SceneLights />
+
         {!reduceMotion && <Wildlife />}
 
         {/* hides the rules so only the picture, water and wildlife show */}

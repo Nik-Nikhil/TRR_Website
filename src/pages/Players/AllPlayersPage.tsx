@@ -1,14 +1,17 @@
 // src/pages/Players/AllPlayersPage.tsx
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, memo, type CSSProperties } from "react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Search, X, ArrowRight, Eye, EyeOff, ChevronLeft, ChevronRight } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Search, X, ArrowRight, Eye, EyeOff, Shuffle } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
 import { type Player } from "../../data/players";
 import { PlayerService } from "../../services/supabaseService";
 import { mapDatabasePlayerToFrontend } from "../../utils/playerMapper";
 import WaterBackdrop from "../../components/3d/WaterBackdrop";
+import LakeWildlife from "../../components/3d/LakeWildlife";
+import CardBack from "./CardBack";
 
 const BG = "/22.png";
+const TAU = Math.PI * 2;
 
 // Box that contains the lake on 22.png, as fractions of the picture (the 1920x1080 file).
 // x = centre line, top/bottom = where the water starts and ends, halfWidth = half of its width.
@@ -66,21 +69,101 @@ const ROLES = [
 ];
 const MEDALS = ["Herald", "Guardian", "Crusader", "Archon", "Legend", "Ancient", "Divine", "Immortal"];
 
+// One accent colour per rank tier; it tints the card, the avatar ring and the MMR number.
+const TIER_COLORS: Record<string, string> = {
+  Herald: "#b59a85",
+  Guardian: "#8bc34a",
+  Crusader: "#2fc4b2",
+  Archon: "#5b9cf0",
+  Legend: "#b48cff",
+  Ancient: "#e7b84a",
+  Divine: "#7fd6ff",
+  Immortal: "#ff6a4d",
+};
+const UNRANKED_COLOR = "#7c8594";
+
+const tierIcon = (m: string) => `/medals/${m === "Immortal" ? m : `${m}_5`}.png`;
+
 const hasRole = (p: Player, role: (typeof ROLES)[number]) =>
   (p.roles || []).some(r => r?.label === role.label || r?.iconSrc?.endsWith(`pos_${role.pos}.png`));
-const hasMedal = (p: Player, medal: string) =>
-  String(p.currentMedalId || "").toLowerCase().startsWith(medal.toLowerCase());
+// A player's rank can come from the medal id ("Legend_4") or only from the label ("Legend 4").
+const hasMedal = (p: Player, medal: string) => {
+  const m = medal.toLowerCase();
+  return String(p.currentMedalId || "").toLowerCase().startsWith(m)
+    || String(p.currentMedalLabel || "").toLowerCase().startsWith(m);
+};
 
-// Roster geometry: each row is a nameplate; rows fill a column top to bottom, then the next column.
-const ROW_H = 46;
-const ROW_GAP = 6;
-const COL_W = 268;
+// Roster geometry: square photos, 6 to 12 per page. The card size is worked out from the free space.
+const GAP = 14;
+const MIN_PER_PAGE = 6;
+const MAX_PER_PAGE = 12;
+const MIN_CELL = 150;
+const MAX_CELL = 215;
+const CARD_FOOT = 82; // name line and MMR under the square photo
+
+// How long a set of cards stays face-up before the next set turns over on its own.
+const ROTATE_MS = 8000;
+
+// Card flip: every card mounts on its back (the TRR logo) and turns face-up at its own random
+// moment, so a set appears in random order. Before the next set arrives the cards turn back over
+// (LEAVE_MS is how long that takes). Plain CSS transitions, no animation library involved.
+const LEAVE_MS = 850;
 
 const STYLES = `
-.trr-hscroll { scrollbar-width: thin; scrollbar-color: rgba(251,191,36,.5) rgba(255,255,255,.06); }
-.trr-hscroll::-webkit-scrollbar { height: 6px; }
-.trr-hscroll::-webkit-scrollbar-track { background: rgba(255,255,255,.06); border-radius: 9px; }
-.trr-hscroll::-webkit-scrollbar-thumb { background: rgba(251,191,36,.5); border-radius: 9px; }
+/* Player card: chamfered collectible. --tier = rank colour, --rx/--ry = tilt, --mx/--my = mouse. */
+.pc { perspective: 700px; }
+/* The flip wrapper holds the front and the back of the card; backfaces are hidden so only one shows. */
+.pc-flip { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; will-change: transform; }
+.pc-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.pc-back { transform: rotateY(180deg); pointer-events: none; }
+.pc-frame {
+  --cut: 16px;
+  position: relative; display: block; width: 100%; height: 100%; overflow: hidden;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  background: linear-gradient(145deg, var(--tier), color-mix(in srgb, var(--tier) 20%, #05080f) 40%, color-mix(in srgb, var(--tier) 20%, #05080f) 65%, var(--tier));
+  transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--s, 1));
+  transition: transform .18s ease-out;
+}
+.pc:hover .pc-frame, .pc-frame:focus-visible { --s: .97; outline: none; }
+/* light beam that runs round the border */
+.pc-frame::before {
+  content: ""; position: absolute; inset: -45%; opacity: 0; transition: opacity .2s;
+  background: conic-gradient(transparent 0 62%, var(--tier) 80%, #fff 86%, transparent 87%);
+}
+.pc:hover .pc-frame::before, .pc-frame:focus-visible::before { opacity: 1; animation: pc-run 1.8s linear infinite; }
+@keyframes pc-run { to { transform: rotate(360deg); } }
+.pc-body {
+  --cut: 15px;
+  position: absolute; inset: 2px; overflow: hidden; background: #070b13;
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+/* holographic glare under the mouse, plus one sweep of shine */
+.pc-glare {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .2s; mix-blend-mode: screen;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(255,255,255,.35), color-mix(in srgb, var(--tier) 30%, transparent) 28%, transparent 60%);
+}
+.pc-glare::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-120%);
+  background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.3) 50%, transparent 62%);
+}
+.pc:hover .pc-glare { opacity: 1; }
+.pc:hover .pc-glare::after { transform: translateX(120%); transition: transform .8s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .pc-frame { transform: none; transition: none; }
+  .pc-frame::before { display: none; }
+  .pc-glare::after { display: none; }
+}
+
+.trr-ring { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tier) 75%, transparent), 0 0 14px -2px var(--tier); }
+
+@keyframes trr-rays { 0%, 100% { opacity: .3; } 50% { opacity: .6; } }
+.trr-rays { animation: trr-rays 9s ease-in-out infinite; }
+@keyframes trr-spin { to { transform: rotate(360deg); } }
+.trr-spin { animation: trr-spin .5s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  .trr-rays, .trr-spin { animation: none; }
+}
 `;
 
 function shuffle<T>(arr: T[]): T[] {
@@ -120,10 +203,49 @@ function useFooterHeight() {
 }
 
 /* -------------------------------------------------------------------------- */
+/*  Sunset: warm sky wash, a low sun on the right and slow light rays         */
+/* -------------------------------------------------------------------------- */
+
+/** Colour grading over the picture. Static CSS (the rays only pulse), so it costs nothing. */
+function SunsetGlow() {
+  const sun = "100% 40%";
+  return (
+    <>
+      {/* violet sky fading to orange at the horizon */}
+      <div
+        className="absolute inset-0 pointer-events-none mix-blend-soft-light"
+        style={{ background: "linear-gradient(to bottom, rgba(110,60,150,.32) 0%, rgba(235,110,110,.24) 38%, rgba(255,170,90,.28) 62%, rgba(255,140,80,.08) 80%, transparent 92%)" }}
+      />
+      {/* the sun, just off the right edge */}
+      <div
+        className="absolute inset-0 pointer-events-none mix-blend-screen"
+        style={{ background: `radial-gradient(circle at ${sun}, rgba(255,205,140,.3), rgba(255,130,70,.13) 22%, transparent 52%)` }}
+      />
+      {/* rays fanning out to the left */}
+      <div
+        className="trr-rays absolute inset-0 pointer-events-none mix-blend-screen"
+        style={{
+          background: `repeating-conic-gradient(from 195deg at ${sun}, rgba(255,205,150,.08) 0deg 2.5deg, transparent 2.5deg 8deg)`,
+          WebkitMaskImage: `radial-gradient(circle at ${sun}, #000, transparent 70%)`,
+          maskImage: `radial-gradient(circle at ${sun}, #000, transparent 70%)`,
+        }}
+      />
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /*  Clouds and low fog drifting across the sky                                */
 /* -------------------------------------------------------------------------- */
 
-/** Soft clouds and a few low fog banks, drawn once as sprites and slid slowly across the sky. */
+// Sunset palettes: peach, rose and lavender clouds with violet undersides.
+const CLOUD_PALETTES = [
+  { hi: "255,226,198", mid: "246,170,150", edge: "200,120,150", shade: "92,52,92" },
+  { hi: "255,206,170", mid: "240,140,120", edge: "190,100,140", shade: "84,44,84" },
+  { hi: "246,214,226", mid: "214,160,196", edge: "170,120,180", shade: "70,48,96" },
+];
+
+/** Soft sunset clouds, a few thin high streaks and low fog banks, drawn once as sprites and slid slowly across the sky. */
 function SkyClouds() {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -134,12 +256,13 @@ function SkyClouds() {
 
     let w = 0, h = 0, raf = 0;
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
+    const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
 
     type Cloud = { sprite: HTMLCanvasElement; x: number; y: number; speed: number; alpha: number };
     let clouds: Cloud[] = [];
 
-    // Round puffs with a flat, shaded underside, lit warm from above.
-    const makeSprite = (cw: number, ch: number, puffs: number) => {
+    // Round puffs with a flat, shaded underside, lit warm from the sun on the right.
+    const makeSprite = (cw: number, ch: number, puffs: number, pal: (typeof CLOUD_PALETTES)[number]) => {
       const c = document.createElement("canvas");
       c.width = Math.ceil(cw);
       c.height = Math.ceil(ch);
@@ -151,19 +274,19 @@ function SkyClouds() {
         const bx = cw * (0.12 + 0.76 * t) + rand(-0.04, 0.04) * cw;
         const r = ch * rand(0.28, 0.5) * (0.6 + 0.5 * hump);
         const by = ch * 0.62 - hump * ch * rand(0.1, 0.28);
-        const grad = g.createRadialGradient(bx, by - r * 0.25, r * 0.1, bx, by, r);
-        grad.addColorStop(0, "rgba(255,242,228,.85)");
-        grad.addColorStop(0.55, "rgba(232,214,205,.4)");
-        grad.addColorStop(1, "rgba(210,195,195,0)");
+        const grad = g.createRadialGradient(bx + r * 0.2, by - r * 0.25, r * 0.1, bx, by, r);
+        grad.addColorStop(0, `rgba(${pal.hi},.9)`);
+        grad.addColorStop(0.55, `rgba(${pal.mid},.45)`);
+        grad.addColorStop(1, `rgba(${pal.edge},0)`);
         g.fillStyle = grad;
         g.beginPath();
-        g.arc(bx, by, r, 0, Math.PI * 2);
+        g.arc(bx, by, r, 0, TAU);
         g.fill();
       }
       g.globalCompositeOperation = "source-atop";
       const shade = g.createLinearGradient(0, ch * 0.3, 0, ch * 0.85);
-      shade.addColorStop(0, "rgba(60,50,62,0)");
-      shade.addColorStop(1, "rgba(60,50,62,.55)");
+      shade.addColorStop(0, `rgba(${pal.shade},0)`);
+      shade.addColorStop(1, `rgba(${pal.shade},.6)`);
       g.fillStyle = shade;
       g.fillRect(0, 0, cw, ch);
       return c;
@@ -178,30 +301,42 @@ function SkyClouds() {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const small = w < 640;
 
-      const sky: Cloud[] = Array.from({ length: small ? 5 : 12 }, () => {
-        const cw = w * rand(0.2, 0.5);
+      const sky: Cloud[] = Array.from({ length: small ? 3 : 7 }, () => {
+        const cw = w * rand(0.2, 0.45);
         const ch = cw * 0.34;
         return {
-          sprite: makeSprite(cw, ch, 8 + Math.floor(rand(0, 6))),
+          sprite: makeSprite(cw, ch, 8 + Math.floor(rand(0, 6)), pick(CLOUD_PALETTES)),
           x: rand(-cw, w),
           y: rand(0.0, 0.5) * h,
-          speed: rand(0.04, 0.17) * (w / 1920),
-          alpha: rand(0.2, 0.42),
+          speed: rand(0.04, 0.14) * (w / 1920),
+          alpha: rand(0.2, 0.38),
         };
       });
-      // long, flat fog banks hugging the rock, slower and fainter
-      const fog: Cloud[] = Array.from({ length: small ? 2 : 4 }, () => {
+      // thin, high streaks of cloud that catch the last light
+      const cirrus: Cloud[] = Array.from({ length: small ? 1 : 2 }, () => {
         const cw = w * rand(0.5, 0.9);
-        const ch = cw * 0.16;
+        const ch = cw * 0.07;
         return {
-          sprite: makeSprite(cw, ch, 14),
+          sprite: makeSprite(cw, ch, 18, CLOUD_PALETTES[0]),
           x: rand(-cw, w),
-          y: rand(0.5, 0.68) * h,
-          speed: rand(0.02, 0.06) * (w / 1920),
+          y: rand(0.0, 0.24) * h,
+          speed: rand(0.02, 0.05) * (w / 1920),
           alpha: rand(0.14, 0.24),
         };
       });
-      clouds = [...sky, ...fog];
+      // long, flat fog banks hugging the rock, slower and fainter
+      const fog: Cloud[] = Array.from({ length: small ? 1 : 3 }, () => {
+        const cw = w * rand(0.5, 0.9);
+        const ch = cw * 0.16;
+        return {
+          sprite: makeSprite(cw, ch, 14, CLOUD_PALETTES[2]),
+          x: rand(-cw, w),
+          y: rand(0.5, 0.68) * h,
+          speed: rand(0.02, 0.06) * (w / 1920),
+          alpha: rand(0.12, 0.2),
+        };
+      });
+      clouds = [...cirrus, ...sky, ...fog];
     };
 
     let last = performance.now();
@@ -258,7 +393,7 @@ function Waterfall() {
       len: rand(5, 12),
       gap: rand(10, 26),
       speed: rand(0.09, 0.16),
-      alpha: rand(0.35, 0.75),
+      alpha: rand(0.3, 0.65),
       width: rand(0.9, 1.8),
       sway: rand(0, 6.28),
     }));
@@ -289,10 +424,10 @@ function Waterfall() {
 
       // soft body of the water, fading in below the lip and out at the foot
       const core = ctx.createLinearGradient(0, top, 0, bottom);
-      core.addColorStop(0, "rgba(230,242,255,0)");
-      core.addColorStop(0.15, "rgba(230,242,255,.22)");
-      core.addColorStop(0.85, "rgba(230,242,255,.16)");
-      core.addColorStop(1, "rgba(230,242,255,0)");
+      core.addColorStop(0, "rgba(255,236,226,0)");
+      core.addColorStop(0.15, "rgba(255,236,226,.2)");
+      core.addColorStop(0.85, "rgba(255,236,226,.14)");
+      core.addColorStop(1, "rgba(255,236,226,0)");
       ctx.fillStyle = core;
       ctx.fillRect(x - 2.5 * s, top, 5 * s, bottom - top);
 
@@ -301,7 +436,7 @@ function Waterfall() {
       strands.forEach(st => {
         ctx.setLineDash([st.len * s, st.gap * s]);
         ctx.lineDashOffset = -(time * st.speed * s);
-        ctx.strokeStyle = `rgba(236,246,255,${st.alpha * (0.85 + 0.15 * Math.sin(time / 400 + st.sway))})`;
+        ctx.strokeStyle = `rgba(255,240,228,${st.alpha * (0.85 + 0.15 * Math.sin(time / 400 + st.sway))})`;
         ctx.lineWidth = Math.max(0.8, st.width * s);
         ctx.beginPath();
         ctx.moveTo(x + st.dx * s, top);
@@ -315,17 +450,17 @@ function Waterfall() {
         const fx = f.x * s;
         const fy = f.y * s;
         const pulse = 0.7 + 0.3 * Math.sin(time / (300 + i * 90) + i);
-        ctx.strokeStyle = `rgba(240,248,255,${0.35 * pulse})`;
+        ctx.strokeStyle = `rgba(255,244,236,${0.3 * pulse})`;
         ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.ellipse(fx, fy, f.w * s * 0.5 * (0.85 + 0.15 * pulse), 3 * s * pulse, 0, 0, Math.PI * 2);
+        ctx.ellipse(fx, fy, f.w * s * 0.5 * (0.85 + 0.15 * pulse), 3 * s * pulse, 0, 0, TAU);
         ctx.stroke();
-        ctx.fillStyle = `rgba(245,250,255,${0.18 * pulse})`;
+        ctx.fillStyle = `rgba(255,246,240,${0.14 * pulse})`;
         ctx.beginPath();
-        ctx.ellipse(fx, fy, f.w * s * 0.35, 2.2 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(fx, fy, f.w * s * 0.35, 2.2 * s, 0, 0, TAU);
         ctx.fill();
 
-        if (Math.random() < 0.12 * f.mist * step) {
+        if (Math.random() < 0.1 * f.mist * step) {
           puffs.push({
             x: fx + rand(-f.w, f.w) * 0.4 * s,
             y: fy - 2 * s,
@@ -344,13 +479,13 @@ function Waterfall() {
         p.x += p.vx * step;
         p.y += p.vy * step;
         p.r += 0.05 * s * step;
-        const a = Math.sin((Math.PI * p.life) / p.max) * 0.16;
+        const a = Math.sin((Math.PI * p.life) / p.max) * 0.11;
         const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-        g.addColorStop(0, `rgba(245,250,255,${a})`);
-        g.addColorStop(1, "rgba(220,235,250,0)");
+        g.addColorStop(0, `rgba(255,246,240,${a})`);
+        g.addColorStop(1, "rgba(250,225,215,0)");
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.r, 0, TAU);
         ctx.fill();
       });
 
@@ -373,10 +508,13 @@ function Waterfall() {
 /*  Red and bright light on the towers and the ancient                        */
 /* -------------------------------------------------------------------------- */
 
+// Overall strength of the tower lights. Lower = calmer.
+const TOWER_GLOW = 0.6;
+
 /**
- * Pulsing red lights and beams on the towers, a crimson surge with a flash of lightning on the
- * keep every so often, embers rising from the flame, a golden glow on the ancient statue,
- * low sun on the right peak, and red shimmer on the water under the big towers.
+ * Softly pulsing red lights and beams on the towers, a rare crimson surge with a faint flash on the
+ * keep, a few embers rising from the flame, a golden glow on the ancient statue, and low sun on
+ * the right peak.
  */
 function TowerLights() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -392,7 +530,7 @@ function TowerLights() {
     type Ember = { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number };
     let embers: Ember[] = [];
     let surge = 0;
-    let nextSurge = 4000;
+    let nextSurge = 9000;
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -410,7 +548,7 @@ function TowerLights() {
       g.addColorStop(1, "rgba(255,30,15,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.arc(x, y, r, 0, TAU);
       ctx.fill();
     };
 
@@ -424,13 +562,13 @@ function TowerLights() {
 
       if (time > nextSurge) {
         surge = 1;
-        nextSurge = time + rand(7000, 15000);
+        nextSurge = time + rand(18000, 32000);
       }
       surge *= Math.pow(0.93, step);
 
       // low sun on the right peak
       {
-        const a = 0.18 * (0.7 + 0.3 * Math.sin(time / 3500));
+        const a = 0.12 * (0.7 + 0.3 * Math.sin(time / 3500));
         const g = ctx.createRadialGradient(w, 430 * s, 0, w, 430 * s, 300 * s);
         g.addColorStop(0, `rgba(255,214,150,${a})`);
         g.addColorStop(1, "rgba(255,190,110,0)");
@@ -438,33 +576,17 @@ function TowerLights() {
         ctx.fillRect(w - 320 * s, 430 * s - 320 * s, 320 * s, 640 * s);
       }
 
-      // red shimmer on the water under the big towers
-      [{ x: 722, y: 985, size: 90 }, { x: 1405, y: 985, size: 110 }].forEach((p, i) => {
-        const a = 0.2 * (0.65 + 0.35 * Math.sin(time / 700 + i * 2)) * (1 + surge * 0.8);
-        ctx.save();
-        ctx.translate(p.x * s, p.y * s);
-        ctx.scale(0.17, 1);
-        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, p.size * s);
-        g.addColorStop(0, `rgba(255,80,60,${a})`);
-        g.addColorStop(1, "rgba(255,40,20,0)");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.size * s, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      });
-
       // golden light on the ancient statue
       {
         const breath = 0.6 + 0.4 * Math.sin(time / 1800);
         const r = ANCIENT.r * s * (1.1 + 0.15 * breath);
         const g = ctx.createRadialGradient(ANCIENT.x * s, ANCIENT.y * s, 0, ANCIENT.x * s, ANCIENT.y * s, r);
-        g.addColorStop(0, `rgba(255,232,170,${0.5 * breath})`);
-        g.addColorStop(0.5, `rgba(255,190,90,${0.18 * breath})`);
+        g.addColorStop(0, `rgba(255,232,170,${0.3 * breath})`);
+        g.addColorStop(0.5, `rgba(255,190,90,${0.1 * breath})`);
         g.addColorStop(1, "rgba(255,170,60,0)");
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(ANCIENT.x * s, ANCIENT.y * s, r, 0, Math.PI * 2);
+        ctx.arc(ANCIENT.x * s, ANCIENT.y * s, r, 0, TAU);
         ctx.fill();
       }
 
@@ -472,36 +594,36 @@ function TowerLights() {
       RED_LIGHTS.forEach((l, i) => {
         const main = i === 0;
         const pulse = 0.65 + 0.35 * Math.sin(time / (900 + i * 130) + i);
-        const flicker = 0.9 + 0.1 * Math.sin(time / 70 + i * 3);
-        const a = l.k * pulse * flicker * (1 + (main ? surge * 1.2 : surge * 0.4));
+        const flicker = 0.94 + 0.06 * Math.sin(time / 70 + i * 3);
+        const a = l.k * pulse * flicker * TOWER_GLOW * (1 + (main ? surge * 1.0 : surge * 0.3));
         const px = l.x * s;
         const py = l.y * s;
 
         if (l.beam !== undefined && l.bw) {
           const top = l.beam * s;
           const bg = ctx.createLinearGradient(0, py, 0, top);
-          bg.addColorStop(0, `rgba(255,70,50,${Math.min(0.55 * a, 0.9)})`);
+          bg.addColorStop(0, `rgba(255,70,50,${Math.min(0.5 * a, 0.7)})`);
           bg.addColorStop(1, "rgba(255,40,30,0)");
           ctx.fillStyle = bg;
           ctx.fillRect(px - (l.bw * s) / 2, top, l.bw * s, py - top);
           const cg = ctx.createLinearGradient(0, py, 0, top);
-          cg.addColorStop(0, `rgba(255,205,195,${Math.min(0.45 * a, 0.8)})`);
+          cg.addColorStop(0, `rgba(255,205,195,${Math.min(0.4 * a, 0.6)})`);
           cg.addColorStop(1, "rgba(255,160,150,0)");
           ctx.fillStyle = cg;
           ctx.fillRect(px - (l.bw * s) / 6, top, (l.bw * s) / 3, py - top);
         }
 
-        const r = l.r * s * (1.5 + 0.35 * pulse);
-        glow(px, py, r, `rgba(255,225,215,${Math.min(0.9 * a, 1)})`, `rgba(255,70,50,${Math.min(0.55 * a, 0.9)})`);
+        const r = l.r * s * (1.4 + 0.3 * pulse);
+        glow(px, py, r, `rgba(255,225,215,${Math.min(0.85 * a, 0.8)})`, `rgba(255,70,50,${Math.min(0.5 * a, 0.6)})`);
       });
 
-      // lightning down the beam of the keep
-      if (surge > 0.35) {
+      // a faint lightning thread down the beam of the keep, now and then
+      if (surge > 0.4) {
         const l = RED_LIGHTS[0];
-        ctx.strokeStyle = `rgba(255,205,195,${surge})`;
-        ctx.lineWidth = Math.max(1, 1.6 * s);
+        ctx.strokeStyle = `rgba(255,205,195,${surge * 0.6})`;
+        ctx.lineWidth = Math.max(1, 1.4 * s);
         ctx.shadowColor = "#ff2a1a";
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 6;
         ctx.beginPath();
         let x = l.x * s;
         let y = l.y * s;
@@ -515,8 +637,8 @@ function TowerLights() {
         ctx.shadowBlur = 0;
       }
 
-      // embers rising from the flame
-      if (embers.length < 50 && Math.random() < 0.35 * step) {
+      // a few embers rising from the flame
+      if (embers.length < 22 && Math.random() < 0.15 * step) {
         embers.push({
           x: (1467 + rand(-16, 16)) * s,
           y: 274 * s,
@@ -524,7 +646,7 @@ function TowerLights() {
           vy: -rand(0.35, 0.9) * s,
           life: 0,
           max: rand(70, 150),
-          size: rand(0.8, 1.8) * Math.max(0.7, s),
+          size: rand(0.8, 1.6) * Math.max(0.7, s),
         });
       }
       embers = embers.filter(e => e.life < e.max);
@@ -532,9 +654,9 @@ function TowerLights() {
         e.life += step;
         e.x += e.vx * step + Math.sin(time / 300 + e.max) * 0.2 * s;
         e.y += e.vy * step;
-        ctx.fillStyle = `rgba(255,150,70,${(1 - e.life / e.max) * 0.9})`;
+        ctx.fillStyle = `rgba(255,150,70,${(1 - e.life / e.max) * 0.7})`;
         ctx.beginPath();
-        ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2);
+        ctx.arc(e.x, e.y, e.size, 0, TAU);
         ctx.fill();
       });
 
@@ -555,805 +677,12 @@ function TowerLights() {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Wildlife: a small food chain                                              */
-/* -------------------------------------------------------------------------- */
-
-type BirdLook = {
-  body: string; belly: string; wing: string; tip: string; beak: string; throat?: string;
-  forked: boolean; wingLen: number; wingW: number; head: number; beakLen: number;
-};
-
-const BIRDS: Record<"gull" | "swallow" | "crow", BirdLook> = {
-  gull: { body: "#f6f3ec", belly: "#ffffff", wing: "#a9b3bd", tip: "#14171c", beak: "#f2b632", forked: false, wingLen: 2.5, wingW: 0.62, head: 0.3, beakLen: 0.5 },
-  swallow: { body: "#1d2d52", belly: "#f0d9b5", wing: "#1b2748", tip: "#0c1325", beak: "#101114", throat: "#c9743a", forked: true, wingLen: 2.1, wingW: 0.36, head: 0.27, beakLen: 0.28 },
-  crow: { body: "#0c0d12", belly: "#16181f", wing: "#12141b", tip: "#050609", beak: "#1b1c20", forked: false, wingLen: 2.4, wingW: 0.66, head: 0.3, beakLen: 0.55 },
-};
-
-/**
- * One bird in side view, facing right, body length about 2s. Two wings (the far one darker) swing
- * with `flap` (-1 down to 1 up); `tuck` folds them for a dive; `carry` puts a fish in the beak.
- */
-function drawBirdModel(
-  ctx: CanvasRenderingContext2D,
-  look: BirdLook,
-  s: number,
-  flap: number,
-  opts: { tuck?: number; carry?: boolean; time?: number } = {},
-) {
-  const tuck = opts.tuck ?? 0;
-  const ang = flap * 1.05;
-  const L = look.wingLen * s * (1 - 0.45 * tuck);
-  const W = look.wingW * s;
-  const shoulder = { x: 0.15 * s, y: -0.1 * s };
-
-  ctx.shadowColor = "rgba(255,236,214,.3)";
-  ctx.shadowBlur = 3;
-
-  const wing = (a: number, alpha: number, dx: number) => {
-    const sin = Math.sin(a);
-    const cos = Math.cos(a);
-    const sx = shoulder.x + dx;
-    const sy = shoulder.y;
-    const tx = sx - L * 0.42 * cos;
-    const ty = sy - L * sin;
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-    const g = ctx.createLinearGradient(sx, sy, tx, ty);
-    g.addColorStop(0, look.wing);
-    g.addColorStop(0.68, look.wing);
-    g.addColorStop(0.8, look.tip);
-    g.addColorStop(1, look.tip);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(sx + 0.35 * s, sy + 0.02 * s);
-    ctx.quadraticCurveTo(sx + 0.1 * s - L * 0.12 * cos, sy - L * sin * 0.7 - W * 0.6 * cos, tx, ty);
-    ctx.quadraticCurveTo(sx - L * 0.35 * cos - W * 0.2, sy - L * sin * 0.35 + W * 0.9, sx - 0.55 * s, sy + 0.06 * s);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-
-  // far wing, behind the body
-  wing(ang * 0.85 - 0.12, 0.7, -0.1 * s);
-
-  // tail
-  ctx.fillStyle = look.body;
-  ctx.beginPath();
-  if (look.forked) {
-    ctx.moveTo(-0.8 * s, -0.06 * s);
-    ctx.lineTo(-1.95 * s, -0.3 * s);
-    ctx.lineTo(-1.45 * s, 0);
-    ctx.lineTo(-1.95 * s, 0.28 * s);
-    ctx.lineTo(-0.8 * s, 0.08 * s);
-  } else {
-    ctx.moveTo(-0.8 * s, -0.08 * s);
-    ctx.lineTo(-1.7 * s, -0.22 * s);
-    ctx.lineTo(-1.75 * s, 0.14 * s);
-    ctx.lineTo(-0.8 * s, 0.1 * s);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  // body and belly
-  ctx.fillStyle = look.body;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, s, 0.36 * s, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = look.belly;
-  ctx.beginPath();
-  ctx.ellipse(0.08 * s, 0.14 * s, 0.88 * s, 0.2 * s, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // head, throat, beak, eye
-  const hx = 0.98 * s;
-  const hy = -0.16 * s;
-  ctx.fillStyle = look.body;
-  ctx.beginPath();
-  ctx.arc(hx, hy, look.head * s, 0, Math.PI * 2);
-  ctx.fill();
-  if (look.throat) {
-    ctx.fillStyle = look.throat;
-    ctx.beginPath();
-    ctx.ellipse(hx + 0.08 * s, hy + 0.12 * s, 0.2 * s, 0.12 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const bx = hx + look.head * s * 0.85;
-  ctx.fillStyle = look.beak;
-  ctx.beginPath();
-  ctx.moveTo(bx, hy - 0.07 * s);
-  ctx.lineTo(bx + look.beakLen * s, hy + 0.03 * s);
-  ctx.lineTo(bx, hy + 0.1 * s);
-  ctx.closePath();
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = "#0b0b0d";
-  ctx.beginPath();
-  ctx.arc(hx + look.head * s * 0.3, hy - 0.04 * s, 0.06 * s, 0, Math.PI * 2);
-  ctx.fill();
-
-  // near wing, in front of the body
-  wing(ang, 1, 0);
-
-  // a fish held in the beak
-  if (opts.carry) {
-    const t = opts.time ?? 0;
-    ctx.save();
-    ctx.translate(bx + look.beakLen * s * 0.55, hy + 0.2 * s);
-    ctx.rotate(0.55 + Math.sin(t / 90) * 0.18);
-    ctx.fillStyle = "#cfdbe1";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 0.55 * s, 0.17 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-0.45 * s, 0);
-    ctx.lineTo(-0.85 * s, -0.2 * s);
-    ctx.lineTo(-0.85 * s, 0.2 * s);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-/**
- * The food chain on the lake: midges and dragonflies hover over the water, fish stalk them and leap
- * to eat them, swallows chase them through the air, and gulls watch the water for fish, stoop down
- * with a splash and fly off with their catch. Fish and insects come back after a while.
- * Also: a couple of crows, a distant V of geese, fireflies on the meadow, ripples under the cursor.
- * Everything is drawn in the stage's own coordinates so it lines up with the lake.
- */
-function Wildlife() {
-  const ref = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-
-    let w = 0, h = 0, raf = 0, k = 1, now = 0;
-    const rand = (a: number, b: number) => a + Math.random() * (b - a);
-    const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-    // lake area, as fractions of the stage (the picture's waterline is at ~0.857)
-    const lake = () => ({ x0: w * 0.16, x1: w * 0.97, y0: h * 0.885, y1: h * 0.985 });
-
-    type V = [number, number];
-    const bez = (a: V, b: V, c: V, t: number): V => {
-      const u = 1 - t;
-      return [u * u * a[0] + 2 * u * t * b[0] + t * t * c[0], u * u * a[1] + 2 * u * t * b[1] + t * t * c[1]];
-    };
-    const dbez = (a: V, b: V, c: V, t: number): V => [
-      2 * (1 - t) * (b[0] - a[0]) + 2 * t * (c[0] - b[0]),
-      2 * (1 - t) * (b[1] - a[1]) + 2 * t * (c[1] - b[1]),
-    ];
-
-    /* ---- ripples and droplets ---- */
-    type Ripple = { x: number; y: number; r: number; max: number };
-    type Drop = { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number };
-    let ripples: Ripple[] = [];
-    let drops: Drop[] = [];
-    const addRipple = (x: number, y: number, max = 44) => ripples.push({ x, y, r: 2, max });
-    const splash = (x: number, y: number, n: number) => {
-      for (let i = 0; i < n; i++) {
-        drops.push({ x, y, vx: rand(-1.2, 1.2) * k, vy: -rand(1.2, 3) * k, life: 0, max: rand(25, 45), size: rand(0.9, 1.8) * k });
-      }
-      addRipple(x, y, 40);
-      addRipple(x, y, 24);
-    };
-
-    /* ---- insects ---- */
-    type Insect = {
-      kind: "dragonfly" | "midge"; hx: number; hy: number; ph: number; s: number;
-      x: number; y: number; alive: boolean; held: boolean; born: number; respawn: number;
-    };
-    let insects: Insect[] = [];
-    const relocate = (it: Insect) => {
-      const L = lake();
-      it.hx = rand(L.x0 + 40, L.x1 - 40);
-      it.hy = (it.kind === "dragonfly" ? rand(0.8, 0.87) : rand(0.84, 0.87)) * h;
-      it.x = it.hx;
-      it.y = it.hy;
-    };
-    const eat = (it: Insect) => {
-      it.alive = false;
-      it.held = false;
-      it.respawn = now + rand(6000, 11000);
-    };
-
-    /* ---- fish ---- */
-    type Fish = {
-      x: number; y: number; vx: number; size: number; ph: number;
-      state: "swim" | "stalk" | "leap" | "doomed" | "gone";
-      wait: number; back: number; stalkFrames: number;
-      target: Insect | null; tx: number;
-      x0: number; y0: number; dx: number; hgt: number; t: number; frames: number; caught: boolean;
-    };
-    let fishes: Fish[] = [];
-    const makeFish = (): Fish => {
-      const L = lake();
-      return {
-        x: rand(L.x0 + 60, L.x1 - 60), y: rand(0.895, 0.93) * h,
-        vx: (Math.random() < 0.5 ? 1 : -1) * rand(0.12, 0.3) * k, size: rand(7, 10) * k, ph: rand(0, 6.28),
-        state: "swim", wait: rand(60, 400), back: 0, stalkFrames: 0, target: null, tx: 0,
-        x0: 0, y0: 0, dx: 0, hgt: 0, t: 0, frames: 50, caught: false,
-      };
-    };
-    const startLeap = (f: Fish) => {
-      f.x0 = f.x;
-      f.y0 = f.y;
-      f.t = 0;
-      f.caught = false;
-      f.state = "leap";
-      addRipple(f.x, f.y, 30);
-    };
-    const planHunt = (f: Fish) => {
-      const maxH = h * 0.075;
-      let best: Insect | null = null;
-      let bd = Infinity;
-      insects.forEach(it => {
-        if (!it.alive || it.held) return;
-        const rise = f.y - it.y;
-        if (rise < 12 * k || rise > maxH) return;
-        const d = Math.abs(it.x - f.x);
-        if (d < bd && d < w * 0.35) { bd = d; best = it; }
-      });
-      if (best) {
-        const it: Insect = best;
-        it.held = true;
-        f.target = it;
-        f.dx = (it.x >= f.x ? 1 : -1) * rand(34, 52) * k;
-        f.tx = it.x - f.dx / 2;
-        f.hgt = f.y - it.y + 3 * k;
-        f.frames = Math.round(rand(40, 50));
-        f.stalkFrames = 0;
-        f.state = "stalk";
-      } else if (Math.random() < 0.45) {
-        f.target = null;
-        f.dx = (Math.random() < 0.5 ? 1 : -1) * rand(40, 80) * k;
-        f.hgt = rand(26, 46) * (h / 1000);
-        f.frames = Math.round(rand(42, 58));
-        startLeap(f);
-      } else {
-        f.wait = rand(150, 400);
-      }
-    };
-    const updateFish = (f: Fish, step: number) => {
-      if (f.state === "gone") {
-        if (now >= f.back) Object.assign(f, makeFish());
-        return;
-      }
-      if (f.state === "doomed") return; // a gull has picked this one
-      if (f.state === "swim") {
-        const L = lake();
-        f.x += f.vx * step;
-        if (f.x < L.x0 + 40 || f.x > L.x1 - 40) f.vx *= -1;
-        f.y = clamp(f.y + Math.sin(now / 2500 + f.ph) * 0.05 * step, h * 0.893, h * 0.935);
-        f.wait -= step;
-        if (f.wait <= 0) planHunt(f);
-        return;
-      }
-      if (f.state === "stalk") {
-        f.stalkFrames += step;
-        const tgt = f.target;
-        if (!tgt || !tgt.alive || f.stalkFrames > 600) {
-          if (tgt) tgt.held = false;
-          f.target = null;
-          f.state = "swim";
-          f.wait = rand(100, 300);
-          return;
-        }
-        const d = f.tx - f.x;
-        f.x += clamp(d, -1.8 * k * step, 1.8 * k * step);
-        if (Math.floor(f.stalkFrames) % 38 === 0 && Math.abs(d) > 4) addRipple(f.x, f.y, 16);
-        if (Math.abs(d) < 3) startLeap(f);
-        return;
-      }
-      // leap
-      f.t += step / f.frames;
-      if (f.target && !f.caught && f.t >= 0.5) {
-        eat(f.target);
-        f.caught = true;
-        splash(f.x0 + f.dx * 0.5, f.y0 - f.hgt, 0);
-        for (let i = 0; i < 3; i++) drops.push({ x: f.x0 + f.dx * 0.5, y: f.y0 - f.hgt, vx: rand(-0.6, 0.6) * k, vy: -rand(0.3, 1) * k, life: 0, max: 20, size: 1 * k });
-      }
-      if (f.t >= 1) {
-        f.x = f.x0 + f.dx;
-        f.y = f.y0;
-        f.state = "swim";
-        f.vx = (f.dx > 0 ? 1 : -1) * rand(0.12, 0.3) * k;
-        f.wait = rand(200, 600);
-        f.target = null;
-        splash(f.x, f.y, 6);
-      }
-    };
-
-    /* ---- birds ---- */
-    type Gull = {
-      x: number; y: number; hx: number; hy: number; dir: 1 | -1; size: number; speed: number; phase: number; glideAt: number;
-      mode: "cruise" | "dive" | "carry"; t: number; frames: number; p0: V; p1: V; p2: V;
-      target: Fish | null; carrying: boolean; wait: number; base: number;
-    };
-    const makeGull = (anywhere: boolean): Gull => {
-      const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      return {
-        x: anywhere ? rand(0.1, 0.9) * w : dir === 1 ? -50 : w + 50, y: rand(0.16, 0.42) * h, hx: dir, hy: 0, dir,
-        size: rand(9, 13) * k, speed: rand(0.5, 0.9) * k, phase: rand(0, 6.28), glideAt: rand(0, 6.28),
-        mode: "cruise", t: 0, frames: 80, p0: [0, 0], p1: [0, 0], p2: [0, 0], target: null, carrying: false,
-        wait: anywhere ? rand(200, 700) : rand(500, 1400), base: rand(0.16, 0.42) * h,
-      };
-    };
-    const startDive = (g: Gull, f: Fish) => {
-      f.state = "doomed";
-      g.target = f;
-      g.mode = "dive";
-      g.t = 0;
-      g.p0 = [g.x, g.y];
-      g.p2 = [f.x, f.y];
-      g.dir = f.x >= g.x ? 1 : -1;
-      const dist = Math.hypot(g.p2[0] - g.p0[0], g.p2[1] - g.p0[1]);
-      g.frames = clamp(dist / (4.2 * k), 55, 120);
-      g.p1 = [g.p0[0] + (g.p2[0] - g.p0[0]) * 0.55, g.p0[1] + (g.p2[1] - g.p0[1]) * 0.08];
-    };
-    const updateGull = (g: Gull, i: number, step: number) => {
-      if (g.mode === "cruise") {
-        const nx = g.x + g.dir * g.speed * step;
-        const ny = g.base + Math.sin(now / 1100 + g.phase) * 18 * k;
-        g.hx = nx - g.x;
-        g.hy = ny - g.y;
-        g.x = nx;
-        g.y = ny;
-        g.wait -= step;
-        if (g.wait <= 0 && g.x > w * 0.08 && g.x < w * 0.92) {
-          const prey = fishes.filter(f => f.state === "swim" && f.x > w * 0.14 && f.x < w * 0.95);
-          if (prey.length) startDive(g, prey[Math.floor(Math.random() * prey.length)]);
-          else g.wait = rand(120, 300);
-        }
-        if (g.x < -70 || g.x > w + 70) gulls[i] = makeGull(false);
-        return;
-      }
-      g.t += step / g.frames;
-      if (g.mode === "dive") {
-        if (g.target) g.p2 = [g.target.x, g.target.y];
-        const t = Math.min(g.t, 1);
-        const [x, y] = bez(g.p0, g.p1, g.p2, t);
-        const [dx, dy] = dbez(g.p0, g.p1, g.p2, t);
-        g.x = x; g.y = y; g.hx = dx; g.hy = dy;
-        if (g.t >= 1) {
-          // got it: splash, the fish is gone for a while, and the gull climbs away with it
-          const f = g.target;
-          if (f) {
-            splash(f.x, f.y, 14);
-            f.state = "gone";
-            f.back = now + rand(8000, 14000);
-          }
-          g.target = null;
-          g.carrying = true;
-          g.mode = "carry";
-          g.t = 0;
-          g.frames = rand(150, 190);
-          g.p0 = [g.x, g.y];
-          g.p1 = [g.x + g.dir * 90 * k, g.y - 90 * k];
-          g.p2 = [g.dir > 0 ? w + 100 : -100, rand(0.15, 0.35) * h];
-        }
-        return;
-      }
-      // carry: climb out of the picture with the catch
-      const t = Math.min(g.t, 1);
-      const [x, y] = bez(g.p0, g.p1, g.p2, t);
-      const [dx, dy] = dbez(g.p0, g.p1, g.p2, t);
-      g.x = x; g.y = y; g.hx = dx; g.hy = dy;
-      if (g.t >= 1) gulls[i] = makeGull(false);
-    };
-
-    type Swallow = {
-      x: number; y: number; vx: number; vy: number; dir: 1 | -1; size: number; speed: number; phase: number;
-      wander: number; mode: "cruise" | "hunt"; target: Insect | null; wait: number; base: number;
-    };
-    const makeSwallow = (anywhere: boolean): Swallow => {
-      const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      return {
-        x: anywhere ? rand(0, w) : dir === 1 ? -40 : w + 40, y: rand(0.8, 0.9) * h, vx: dir * 2 * k, vy: 0, dir,
-        size: rand(5.5, 7) * k, speed: rand(1.6, 2.6) * k, phase: rand(0, 6.28), wander: rand(0.7, 1.3),
-        mode: "cruise", target: null, wait: rand(60, 300), base: rand(0.8, 0.9) * h,
-      };
-    };
-    const updateSwallow = (b: Swallow, i: number, step: number) => {
-      b.wait -= step;
-      if (b.mode === "hunt") {
-        const t = b.target;
-        if (!t || !t.alive || t.held) {
-          b.mode = "cruise";
-          b.target = null;
-          b.wait = rand(60, 200);
-        } else {
-          const dx = t.x - b.x;
-          const dy = t.y - b.y;
-          const d = Math.hypot(dx, dy) || 1;
-          const max = 3.6 * k;
-          b.vx += ((dx / d) * max - b.vx) * 0.08 * step;
-          b.vy += ((dy / d) * max - b.vy) * 0.08 * step;
-          if (d < 7 * k) {
-            eat(t);
-            b.mode = "cruise";
-            b.target = null;
-            b.wait = rand(120, 360);
-            b.dir = b.vx >= 0 ? 1 : -1;
-          }
-        }
-      }
-      if (b.mode === "cruise") {
-        const ty = b.base + Math.sin(now / (900 / b.wander) + b.phase) * 16 * k;
-        b.vx += (b.dir * b.speed - b.vx) * 0.05 * step;
-        b.vy += ((ty - b.y) * 0.04 - b.vy) * 0.1 * step;
-        if (b.wait <= 0) {
-          let best: Insect | null = null;
-          let bd = Infinity;
-          insects.forEach(it => {
-            if (!it.alive || it.held || it.x < w * 0.08 || it.x > w * 0.97) return;
-            const d = Math.hypot(it.x - b.x, it.y - b.y);
-            if (d < bd && d < w * 0.3) { bd = d; best = it; }
-          });
-          if (best) { b.mode = "hunt"; b.target = best; } else b.wait = rand(60, 180);
-        }
-      }
-      b.x += b.vx * step;
-      b.y += b.vy * step;
-      if (b.x < -70 || b.x > w + 70) swallows[i] = makeSwallow(false);
-    };
-
-    type Crow = { x: number; y: number; dir: 1 | -1; size: number; speed: number; phase: number; glideAt: number; base: number };
-    const makeCrow = (anywhere: boolean): Crow => {
-      const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      return {
-        x: anywhere ? rand(0, w) : dir === 1 ? -40 : w + 40, y: rand(0.08, 0.4) * h, dir,
-        size: rand(8, 11) * k, speed: rand(0.6, 1.0) * k, phase: rand(0, 6.28), glideAt: rand(0, 6.28), base: rand(0.08, 0.4) * h,
-      };
-    };
-
-    // a far-off V of geese, drawn simply
-    const makeFlock = () => {
-      const dir = Math.random() < 0.5 ? 1 : -1;
-      const count = Math.round(rand(6, 9));
-      return {
-        dir, x: dir === 1 ? -120 : w + 120, y: rand(0.06, 0.26) * h, speed: rand(0.35, 0.55), phase: rand(0, 6.28),
-        members: Array.from({ length: count }, (_, i) => {
-          const rank = Math.ceil(i / 2);
-          const side = i % 2 === 0 ? 1 : -1;
-          return { dx: -rank * 15, dy: side * rank * 9, phase: rand(0, 6.28) };
-        }),
-      };
-    };
-    const drawFar = (s: number, flap: number) => {
-      const tipY = -flap * s * 0.75 + s * 0.15;
-      const bendY = -s * 0.45 - flap * s * 0.4;
-      ctx.strokeStyle = "#14161c";
-      ctx.fillStyle = "#14161c";
-      ctx.lineWidth = Math.max(1.1, s * 0.34);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(-s * 1.6, tipY);
-      ctx.quadraticCurveTo(-s * 0.7, bendY, 0, 0);
-      ctx.quadraticCurveTo(s * 0.7, bendY, s * 1.6, tipY);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(0, s * 0.08, s * 0.28, s * 0.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    /* ---- fireflies on the meadow ---- */
-    type Glow = { hx: number; hy: number; ph: number; s: number };
-    let fireflies: Glow[] = [];
-
-    let gulls: Gull[] = [];
-    let swallows: Swallow[] = [];
-    let crows: Crow[] = [];
-    let flock: ReturnType<typeof makeFlock> | null = null;
-    let flockWait = 0;
-
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      w = canvas.clientWidth;
-      h = canvas.clientHeight;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      k = Math.max(0.75, h / 1000);
-      const small = w < 640;
-
-      insects = [
-        ...Array.from({ length: small ? 2 : 4 }, () => ({ kind: "dragonfly" as const, s: rand(5, 7) * k })),
-        ...Array.from({ length: small ? 6 : 12 }, () => ({ kind: "midge" as const, s: rand(1.1, 1.6) * k })),
-      ].map(base => {
-        const it: Insect = { ...base, hx: 0, hy: 0, ph: rand(0, 6.28), x: 0, y: 0, alive: true, held: false, born: 0, respawn: 0 };
-        relocate(it);
-        return it;
-      });
-      fishes = Array.from({ length: small ? 3 : 4 }, makeFish);
-      gulls = Array.from({ length: small ? 1 : 2 }, () => makeGull(true));
-      swallows = Array.from({ length: small ? 2 : 3 }, () => makeSwallow(true));
-      crows = Array.from({ length: small ? 1 : 2 }, () => makeCrow(true));
-      fireflies = Array.from({ length: small ? 6 : 12 }, () => ({
-        hx: rand(0.02, 0.4) * w, hy: rand(0.6, 0.88) * h, ph: rand(0, 6.28), s: rand(1.5, 2.6),
-      }));
-      flock = null;
-      flockWait = rand(600, 1500);
-      ripples = [];
-      drops = [];
-    };
-
-    /** Put a bird at (x,y) pointing along (hx,hy), upright, and run `fn` in its own coordinates. */
-    const placeBird = (x: number, y: number, hx: number, hy: number, fn: () => void) => {
-      ctx.save();
-      ctx.translate(x, y);
-      if (hx !== 0 || hy !== 0) ctx.rotate(Math.atan2(hy, hx));
-      if (hx < 0) ctx.scale(1, -1);
-      fn();
-      ctx.restore();
-    };
-
-    const drawFish = (x: number, y: number, ang: number, dir: number, s: number) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(dir, 1);
-      ctx.rotate(ang);
-      ctx.shadowColor = "rgba(255,225,180,.7)";
-      ctx.shadowBlur = 8;
-      ctx.fillStyle = "#cdd9de";
-      ctx.beginPath();
-      ctx.ellipse(0, 0, s, s * 0.36, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath(); // tail
-      ctx.moveTo(-s * 0.85, 0);
-      ctx.lineTo(-s * 1.65, -s * 0.5);
-      ctx.lineTo(-s * 1.65, s * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = "rgba(255,200,140,.55)"; // warm dawn light on the belly
-      ctx.beginPath();
-      ctx.ellipse(s * 0.1, s * 0.14, s * 0.75, s * 0.14, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#10151b"; // eye
-      ctx.beginPath();
-      ctx.arc(s * 0.62, -s * 0.08, s * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    const drawDragonfly = (it: Insect, alpha: number) => {
-      const heading = Math.cos(now / 2300 + it.ph) * 0.35;
-      const s = it.s;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(it.x, it.y);
-      ctx.rotate(heading);
-      ctx.shadowColor = "#7ee8e0";
-      ctx.shadowBlur = 8;
-      ctx.fillStyle = "rgba(200,255,250,.55)";
-      const flap = 0.35 + 0.65 * Math.abs(Math.sin(now / 38 + it.ph));
-      [-1, 1].forEach(side => {
-        [0.1, 0.9].forEach(off => {
-          ctx.beginPath();
-          ctx.ellipse(s * off * 0.5, side * s * 0.9 * flap, s * 0.9, s * 0.22, side * 0.35, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      });
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = "#1c6f78";
-      ctx.lineWidth = 1.6;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-s * 1.8, 0);
-      ctx.lineTo(s * 0.9, 0);
-      ctx.stroke();
-      ctx.fillStyle = "#2cc5c9";
-      ctx.beginPath();
-      ctx.arc(s * 0.95, 0, s * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    };
-
-    let last = performance.now();
-    const draw = (time: number) => {
-      now = time;
-      const step = Math.min(Math.max(time - last, 0) / 16.67, 3);
-      last = time;
-      ctx.clearRect(0, 0, w, h);
-
-      /* ---------- update ---------- */
-      insects.forEach(it => {
-        if (!it.alive) {
-          if (time >= it.respawn) {
-            it.alive = true;
-            it.held = false;
-            it.born = time;
-            relocate(it);
-          }
-          return;
-        }
-        if (it.held) return; // a fish is lining up its jump: hold still
-        if (it.kind === "dragonfly") {
-          it.x = it.hx + Math.sin(time / 2300 + it.ph) * 70 * k + Math.sin(time / 600 + it.ph) * 6;
-          it.y = it.hy + Math.sin(time / 1700 + it.ph * 2) * 14 * k;
-        } else {
-          it.x = it.hx + Math.sin(time / 900 + it.ph) * 18 * k + Math.sin(time / 230 + it.ph * 3) * 5;
-          it.y = it.hy + Math.sin(time / 700 + it.ph * 1.7) * 8 * k + Math.sin(time / 190 + it.ph) * 3;
-        }
-      });
-      fishes.forEach(f => updateFish(f, step));
-      gulls.forEach((g, i) => updateGull(g, i, step));
-      swallows.forEach((b, i) => updateSwallow(b, i, step));
-
-      /* ---------- ripples ---------- */
-      ripples = ripples.filter(r => r.r < r.max);
-      ripples.forEach(r => {
-        r.r += 0.55 * step;
-        const a = (1 - r.r / r.max) * 0.5;
-        ctx.strokeStyle = `rgba(255,236,210,${a})`;
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.ellipse(r.x, r.y, r.r, r.r * 0.26, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      });
-
-      /* ---------- fish ---------- */
-      fishes.forEach(f => {
-        if (f.state === "gone") return;
-        if (f.state === "leap") {
-          const t = Math.min(f.t, 1);
-          const x = f.x0 + f.dx * t;
-          const y = f.y0 - Math.sin(Math.PI * t) * f.hgt;
-          const ang = Math.atan2(-f.hgt * Math.PI * Math.cos(Math.PI * t), Math.abs(f.dx));
-          drawFish(x, y, ang, f.dx > 0 ? 1 : -1, f.size);
-          return;
-        }
-        // under the surface: a dark shape, with a silver flash now and then
-        const face = f.state === "stalk" ? Math.sign(f.tx - f.x) || 1 : Math.sign(f.vx) || 1;
-        const sw = f.size * 1.6;
-        ctx.save();
-        ctx.translate(f.x, f.y);
-        ctx.fillStyle = "rgba(8,14,22,.28)";
-        ctx.beginPath();
-        ctx.ellipse(0, 2 * k, sw, sw * 0.28, 0, 0, Math.PI * 2);
-        ctx.fill();
-        const flash = Math.pow(Math.max(0, Math.sin(time / (f.state === "doomed" ? 180 : 650) + f.ph)), 10) * 0.55;
-        if (flash > 0.02) {
-          ctx.fillStyle = `rgba(235,245,255,${flash})`;
-          ctx.beginPath();
-          ctx.ellipse(sw * 0.2 * face, -k, sw * 0.6, sw * 0.12, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      });
-
-      /* ---------- insects ---------- */
-      insects.forEach(it => {
-        if (!it.alive) return;
-        const a = Math.min(1, (time - it.born) / 800);
-        if (it.kind === "dragonfly") {
-          drawDragonfly(it, a);
-        } else {
-          ctx.save();
-          ctx.globalAlpha = 0.85 * a;
-          ctx.fillStyle = "#efe7d2";
-          ctx.shadowColor = "#fff2c8";
-          ctx.shadowBlur = 5;
-          ctx.beginPath();
-          ctx.arc(it.x, it.y, it.s, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-      });
-
-      /* ---------- birds ---------- */
-      swallows.forEach(b => {
-        const glide = b.mode === "cruise" && Math.sin(time / 1200 + b.phase) > 0.6;
-        const flap = glide ? 0.12 : Math.sin(time / 70 + b.phase);
-        placeBird(b.x, b.y, b.vx, b.vy, () => drawBirdModel(ctx, BIRDS.swallow, b.size, flap));
-      });
-
-      crows.forEach((c, i) => {
-        c.x += c.dir * c.speed * step;
-        const y = c.base + Math.sin(time / 1500 + c.phase) * 18 * k;
-        const gliding = Math.sin(time / 4200 + c.glideAt) > 0.55;
-        const flap = gliding ? 0.2 : Math.sin(time / 190 + c.phase);
-        placeBird(c.x, y, c.dir, Math.cos(time / 1500 + c.phase) * 0.15, () => drawBirdModel(ctx, BIRDS.crow, c.size, flap));
-        if (c.x < -70 || c.x > w + 70) crows[i] = makeCrow(false);
-      });
-
-      gulls.forEach(g => {
-        const diving = g.mode === "dive";
-        const gliding = g.mode === "cruise" && Math.sin(time / 4200 + g.glideAt) > 0.55;
-        const flap = diving ? 0.1 : gliding ? 0.25 : Math.sin(time / (g.mode === "carry" ? 150 : 260) + g.phase);
-        placeBird(g.x, g.y, g.hx, g.hy, () =>
-          drawBirdModel(ctx, BIRDS.gull, g.size, flap, { tuck: diving ? 1 : 0, carry: g.carrying, time }));
-      });
-
-      // distant geese
-      flockWait -= step;
-      if (!flock && flockWait <= 0) flock = makeFlock();
-      if (flock) {
-        flock.x += flock.dir * flock.speed * step;
-        const lead = flock;
-        const bob = Math.sin(time / 2200 + lead.phase) * 6;
-        lead.members.forEach(m => {
-          ctx.save();
-          ctx.translate(lead.x + m.dx * lead.dir, lead.y + m.dy + bob);
-          ctx.scale(lead.dir, 1);
-          ctx.globalAlpha = 0.55;
-          drawFar(3.2 * k, Math.sin(time / 330 + m.phase));
-          ctx.restore();
-        });
-        if (lead.x < -160 || lead.x > w + 160) {
-          flock = null;
-          flockWait = rand(2000, 4000);
-        }
-      }
-
-      /* ---------- splash droplets ---------- */
-      drops = drops.filter(d => d.life < d.max);
-      drops.forEach(d => {
-        d.life += step;
-        d.vy += 0.12 * k * step;
-        d.x += d.vx * step;
-        d.y += d.vy * step;
-        ctx.fillStyle = `rgba(240,248,255,${(1 - d.life / d.max) * 0.85})`;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      /* ---------- fireflies fade with the dawn: low, soft glow ---------- */
-      fireflies.forEach(f => {
-        const x = f.hx + Math.sin(time / 2600 + f.ph) * 40;
-        const y = f.hy + Math.sin(time / 1900 + f.ph * 1.7) * 26;
-        const a = 0.15 + 0.4 * (Math.sin(time / 900 + f.ph) + 1) / 2;
-        ctx.save();
-        ctx.globalAlpha = a;
-        ctx.fillStyle = "#ffe9a8";
-        ctx.shadowColor = "#ffc857";
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.arc(x, y, f.s, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      });
-
-      raf = requestAnimationFrame(draw);
-    };
-
-    // ripples follow the cursor over the lake
-    let lastRipple = 0;
-    const onMove = (e: PointerEvent) => {
-      const box = canvas.getBoundingClientRect();
-      const x = e.clientX - box.left;
-      const y = e.clientY - box.top;
-      const L = lake();
-      const t = performance.now();
-      if (x > L.x0 && x < L.x1 && y > L.y0 && y < L.y1 && t - lastRipple > 140) {
-        lastRipple = t;
-        addRipple(x, y, 30);
-      }
-    };
-
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    window.addEventListener("pointermove", onMove);
-    raf = requestAnimationFrame(draw);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("pointermove", onMove);
-      cancelAnimationFrame(raf);
-    };
-  }, []);
-
-  return <canvas ref={ref} aria-hidden className="absolute inset-0 w-full h-full pointer-events-none" />;
-}
-
-/* -------------------------------------------------------------------------- */
 /*  Roster                                                                    */
 /* -------------------------------------------------------------------------- */
 
-/** Avatar photo, or initials when there is none. */
+const tierOf = (p: Player) => MEDALS.find(m => hasMedal(p, m));
+
+/** Avatar photo, or initials when there is none. Used in the hover card. */
 function Portrait({ player, textClass }: { player: Player; textClass: string }) {
   const [failed, setFailed] = useState(false);
   const accent = accentFor(player.nickname);
@@ -1396,6 +725,193 @@ function FilterChip({ label, icon, count, active, onClick }: {
   );
 }
 
+/** Tilts the card towards the mouse and moves the glare with it. */
+function tilt(e: React.PointerEvent<HTMLElement>) {
+  if (e.pointerType !== "mouse") return;
+  const li = e.currentTarget;
+  const el = li.querySelector<HTMLElement>(".pc-frame");
+  if (!el) return;
+  const box = li.getBoundingClientRect();
+  const x = (e.clientX - box.left) / box.width;
+  const y = (e.clientY - box.top) / box.height;
+  el.style.setProperty("--rx", `${(0.5 - y) * 14}deg`);
+  el.style.setProperty("--ry", `${(x - 0.5) * 14}deg`);
+  el.style.setProperty("--mx", `${x * 100}%`);
+  el.style.setProperty("--my", `${y * 100}%`);
+}
+
+/**
+ * Collectible card: photo stretched over the top square; medal, name and roles on one line underneath,
+ * then "MMR - 0,000". All cards are the same size. The card starts on its back (the TRR logo) and
+ * flips over to the player; the flip is a CSS transition on the card itself. Each card has its
+ * own random delay, so a set of cards turns over in random order.
+ */
+const PlayerCard = memo(function PlayerCard({ p, rank, size, leaving, onShow, onHide }: {
+  p: Player; rank: number; size: number; leaving: boolean;
+  onShow: (p: Player, el: HTMLElement) => void; onHide: () => void;
+}) {
+  const [imgOk, setImgOk] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  const [medalTry, setMedalTry] = useState(0);
+  const reduceMotion = useReducedMotion();
+  const navigate = useNavigate();
+
+  // Each card has its own random delay. It mounts on its back, then turns face-up.
+  const [d] = useState(() => Math.random() * 0.7);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 60);
+    return () => clearTimeout(t);
+  }, []);
+  const up = reduceMotion || (ready && !leaving);
+  const flipStyle: CSSProperties = reduceMotion
+    ? {}
+    : {
+        transform: `rotateY(${up ? 0 : leaving ? -180 : 180}deg)`,
+        transition: up
+          ? `transform .55s cubic-bezier(.2,.7,.2,1) ${d}s`
+          : `transform .35s ease-in ${d * 0.4}s`,
+      };
+
+  const tier = tierOf(p);
+  const color = tier ? TIER_COLORS[tier] : UNRANKED_COLOR;
+  const roles = ROLES.filter(r => hasRole(p, r));
+
+  // Medal picture: exact id first, then one built from the label, then the tier default.
+  const stars = /\b([1-5])\b/.exec(p.currentMedalLabel || "")?.[1] ?? "5";
+  const medalSrcs = tier
+    ? [
+        p.currentMedalId ? `/medals/${p.currentMedalId}.png` : "",
+        tier === "Immortal" ? "/medals/Immortal.png" : `/medals/${tier}_${stars}.png`,
+        tierIcon(tier),
+      ].filter((v, i, a) => !!v && a.indexOf(v) === i)
+    : [];
+  const medalSrc = medalSrcs[medalTry];
+
+  const medal = size < 170 ? 42 : 50;
+  const roleDot = size < 170 ? 21 : 25;
+  const nameSize = size < 170 ? 13 : 15;
+
+  return (
+    <li
+      className="pc relative cursor-pointer"
+      style={{ width: size, height: size + CARD_FOOT, "--tier": color, pointerEvents: up ? undefined : "none" } as CSSProperties}
+      // the whole card opens the profile, even if the click does not land exactly on the link
+      onClick={e => { if (!(e.target as HTMLElement).closest("a")) navigate(`/players/${p.id}`); }}
+      onPointerEnter={e => { if (e.pointerType === "mouse") onShow(p, e.currentTarget); }}
+      onPointerMove={tilt}
+      onPointerLeave={e => {
+        const f = e.currentTarget.querySelector<HTMLElement>(".pc-frame");
+        f?.style.removeProperty("--rx");
+        f?.style.removeProperty("--ry");
+        onHide();
+      }}
+    >
+      <div className="pc-flip" style={flipStyle}>
+        {/* front of the card */}
+        <div className="pc-face">
+          <Link
+            to={`/players/${p.id}`}
+            draggable={false}
+            onFocus={e => onShow(p, e.currentTarget)}
+            onBlur={onHide}
+            className="pc-frame cursor-pointer"
+          >
+            <span className="pc-body">
+              {/* the photo: stretched to fill the square, never cropped or covered by the text */}
+              <span
+                className="absolute inset-x-0 top-0 overflow-hidden"
+                style={{ height: size - 4, background: `radial-gradient(circle at 50% 50%, ${color}66, #070b13 75%)` }}
+              >
+                {!imgOk && (
+                  <span
+                    className="absolute inset-0 grid place-items-center font-black select-none"
+                    style={{ color: "#fff", fontSize: size * 0.3, textShadow: `0 0 18px ${color}, 0 2px 0 ${color}` }}
+                  >
+                    {getInitials(p.nickname)}
+                  </span>
+                )}
+                {p.avatarUrl && !imgFailed && (
+                  <img
+                    src={p.avatarUrl} alt="" loading="lazy" decoding="async" draggable={false}
+                    onLoad={() => setImgOk(true)} onError={() => setImgFailed(true)}
+                    className={`absolute inset-0 w-full h-full object-fill transition-opacity duration-300 ${imgOk ? "opacity-100" : "opacity-0"}`}
+                  />
+                )}
+              </span>
+
+              {/* footer: medal, name, roles on one line, MMR under it */}
+              <span
+                className="absolute inset-x-0 bottom-0 flex flex-col justify-center gap-0.5 px-1"
+                style={{
+                  height: CARD_FOOT + 2,
+                  borderTop: `2px solid ${color}`,
+                  background: `linear-gradient(180deg, color-mix(in srgb, ${color} 28%, #070b13), #070b13 80%)`,
+                }}
+              >
+                <span className="flex items-center gap-1.5 h-[48px]">
+                  {medalSrc && (
+                    <img
+                      src={medalSrc} alt={p.currentMedalLabel || tier || ""} draggable={false}
+                      onError={() => setMedalTry(t => t + 1)}
+                      className="shrink-0 object-contain"
+                      style={{ width: medal, height: medal, filter: `drop-shadow(0 0 4px ${color})` }}
+                    />
+                  )}
+                  <span
+                    title={p.nickname}
+                    className="min-w-0 flex-1 line-clamp-2 text-center font-black italic uppercase text-white wrap-anywhere"
+                    style={{ fontSize: nameSize, lineHeight: "16px" }}
+                  >
+                    {p.nickname}
+                  </span>
+                  {roles.length > 0 && (
+                    <span className="shrink-0 flex">
+                      {roles.slice(0, 3).map((r, i) => (
+                        <span key={r.pos} className="grid place-items-center rounded-full bg-black"
+                          style={{ width: roleDot, height: roleDot, marginLeft: i ? -5 : 0, boxShadow: `inset 0 0 0 1px ${color}99` }}>
+                          <img
+                            src={`/icons/pos_${r.pos}.png`} alt={r.label} title={r.label} draggable={false}
+                            className="w-3/4 h-3/4 object-contain"
+                            onError={e => { e.currentTarget.style.display = "none"; }}
+                          />
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </span>
+                <span className="flex justify-center gap-1 text-[14px] font-extrabold leading-none tabular-nums whitespace-nowrap">
+                  <span className="text-white/65">MMR -</span>
+                  <span style={{ color }}>{p.currentMMR ? p.currentMMR.toLocaleString() : "N/A"}</span>
+                </span>
+              </span>
+
+              <span className="pc-glare" />
+
+              {rank > 0 && (
+                <span
+                  className={`absolute left-0 top-5 px-2 py-1 rounded-r-md bg-black/75 text-[11px] font-black italic leading-none tabular-nums ${
+                    rank === 1 ? "text-amber-300" : rank === 2 ? "text-slate-300" : rank === 3 ? "text-orange-400" : "text-white/80"
+                  }`}
+                >
+                  #{rank}
+                </span>
+              )}
+            </span>
+          </Link>
+        </div>
+
+        {/* back of the card: the TRR logo, seen while the card turns over */}
+        {!reduceMotion && (
+          <div className="pc-face pc-back">
+            <CardBack />
+          </div>
+        )}
+      </div>
+    </li>
+  );
+});
+
 /** Details that float next to the nameplate under the mouse. */
 function HoverCard({ player, rect }: { player: Player; rect: DOMRect }) {
   const W = 290;
@@ -1406,16 +922,18 @@ function HoverCard({ player, rect }: { player: Player; rect: DOMRect }) {
   const games = player.recentGames;
   const winRate = games?.total ? Math.round((games.wins / games.total) * 100) : null;
   const roles = (player.roles || []).filter(r => r?.label);
+  const tier = tierOf(player);
+  const color = tier ? TIER_COLORS[tier] : "#fbbf24";
 
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
       transition={{ duration: 0.14 }}
-      className="fixed z-30 pointer-events-none rounded-2xl border border-amber-300/35 bg-[#0a1018]/90 backdrop-blur-md p-3 shadow-[0_20px_50px_-10px_rgba(0,0,0,.85)]"
-      style={{ left, top, width: W }}
+      className="fixed z-30 pointer-events-none rounded-2xl border bg-[#0a1018]/92 backdrop-blur-md p-3 shadow-[0_20px_50px_-10px_rgba(0,0,0,.85)]"
+      style={{ left, top, width: W, borderColor: `${color}66` }}
     >
       <div className="flex gap-3">
-        <div className="relative w-16 h-16 shrink-0 rounded-xl overflow-hidden border border-amber-300/30">
+        <div className="relative w-16 h-16 shrink-0 rounded-xl overflow-hidden border" style={{ borderColor: `${color}55` }}>
           <Portrait player={player} textClass="text-2xl" />
         </div>
         <div className="min-w-0 flex-1">
@@ -1428,7 +946,7 @@ function HoverCard({ player, rect }: { player: Player; rect: DOMRect }) {
             <div className="min-w-0">
               <p className="truncate text-[11px] text-white/60">{player.currentMedalLabel || "Unranked"}</p>
               {!!player.currentMMR && (
-                <p className="text-sm font-bold text-amber-200 tabular-nums">{player.currentMMR.toLocaleString()} MMR</p>
+                <p className="text-sm font-bold tabular-nums" style={{ color }}>{player.currentMMR.toLocaleString()} MMR</p>
               )}
             </div>
           </div>
@@ -1466,6 +984,21 @@ function HoverCard({ player, rect }: { player: Player; rect: DOMRect }) {
   );
 }
 
+/** Picks the biggest square card size that still gives 6 to 12 cards per page in a w x h area. */
+function squareLayout(w: number, h: number): { cell: number; cols: number; rows: number } {
+  for (let r = 1; r <= 3; r++) {
+    const c = Math.min(MAX_CELL, Math.floor((h - (r - 1) * GAP) / r) - CARD_FOOT);
+    if (c < MIN_CELL) break;
+    const n = Math.min(Math.floor(MAX_PER_PAGE / r), Math.floor((w + GAP) / (c + GAP)));
+    if (n * r >= MIN_PER_PAGE) return { cell: c, cols: n, rows: r };
+  }
+  // small screens: smaller cards, as many as fit
+  const c = Math.max(96, Math.min(MIN_CELL, Math.floor((w - GAP) / 2)));
+  const n = Math.max(1, Math.min(6, Math.floor((w + GAP) / (c + GAP))));
+  const r = Math.max(1, Math.min(Math.floor(MAX_PER_PAGE / n), Math.floor((h + GAP) / (c + CARD_FOOT + GAP))));
+  return { cell: c, cols: n, rows: r };
+}
+
 export default function AllPlayersPage() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1473,12 +1006,21 @@ export default function AllPlayersPage() {
   const [role, setRole] = useState<(typeof ROLES)[number] | null>(null);
   const [medal, setMedal] = useState<string | null>(null);
   const [byMmr, setByMmr] = useState(false);
+  const [shuffleTick, setShuffleTick] = useState(0);
   const [hover, setHover] = useState<{ player: Player; rect: DOMRect } | null>(null);
-  const [rows, setRows] = useState(6);
+  const [page, setPage] = useState(0);
+  const [box, setBox] = useState({ w: 1200, h: 300 });
   const [scenery, setScenery] = useState(false); // true = hide the roster and just watch the lake
   const reduceMotion = useReducedMotion();
   const footerH = useFooterHeight();
-  const rosterRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef(1);
+  const curRef = useRef(0);
+  const byMmrRef = useRef(false);
+  const wheelLock = useRef(false);
+  const [leaving, setLeaving] = useState(false);
+  const leaveTimer = useRef(0);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
 
   useEffect(() => {
     PlayerService.getAllPlayers()
@@ -1495,65 +1037,99 @@ export default function AllPlayersPage() {
     return byMmr ? [...list].sort((a, b) => (b.currentMMR || 0) - (a.currentMMR || 0)) : list;
   }, [players, query, role, medal, byMmr]);
 
-  // How many rows fit in the space between the filters and the lake.
+  // Measure the free space: that decides how many columns and rows fit.
   useEffect(() => {
-    const el = rosterRef.current;
+    const el = gridRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const usable = el.clientHeight - 6;
-      setRows(Math.max(3, Math.floor((usable + ROW_GAP) / (ROW_H + ROW_GAP))));
-    });
+    const ro = new ResizeObserver(() => setBox({ w: el.clientWidth, h: el.clientHeight }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // The mouse wheel scrolls the roster sideways.
+  // Square cards: the biggest card size that still gives 6 to 12 per set.
+  const { cell, cols, rows } = squareLayout(box.w, box.h);
+  const pageSize = cols * rows;
+  const pages = Math.max(1, Math.ceil(shown.length / pageSize));
+  const cur = Math.min(page, pages - 1);
+  const items = loading ? [] : shown.slice(cur * pageSize, (cur + 1) * pageSize);
+  // Keep the latest values where the timer can read them without restarting it.
   useEffect(() => {
-    const el = rosterRef.current;
+    pagesRef.current = pages;
+    curRef.current = cur;
+    byMmrRef.current = byMmr;
+  }, [pages, cur, byMmr]);
+
+  // Mouse wheel moves to the next or previous set.
+  useEffect(() => {
+    const el = gridRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (pagesRef.current <= 1 || Math.abs(e.deltaY) < 8) return;
       e.preventDefault();
-      el.scrollLeft += e.deltaY;
+      if (wheelLock.current) return;
+      wheelLock.current = true;
+      setTimeout(() => { wheelLock.current = false; }, 450);
+      setHover(null);
+      setPage(p => Math.min(pagesRef.current - 1, Math.max(0, p + (e.deltaY > 0 ? 1 : -1))));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  // Back to the first column when the list changes.
+  // Turn to the next set of cards on its own. Paused while the mouse is on a card, while the
+  // scenery view is on, or while the tab is hidden. After the last set the deck is reshuffled,
+  // so every player shows once per round and the next round comes in a new order.
   useEffect(() => {
-    rosterRef.current?.scrollTo({ left: 0 });
-  }, [query, role, medal, byMmr]);
+    if (loading || scenery || hover || pages <= 1) return;
+    const id = setInterval(() => {
+      if (document.hidden) return;
+      // turn the current cards back over, then deal the next set
+      setLeaving(true);
+      leaveTimer.current = window.setTimeout(() => {
+        const next = curRef.current + 1;
+        if (next >= pagesRef.current) {
+          if (!byMmrRef.current) {
+            setPlayers(prev => shuffle(prev));
+            setShuffleTick(t => t + 1);
+          }
+          setPage(0);
+        } else {
+          setPage(next);
+        }
+        setLeaving(false);
+      }, LEAVE_MS);
+    }, ROTATE_MS);
+    return () => clearInterval(id);
+  }, [loading, scenery, hover, pages]);
 
-  const updateQuery = (value: string) => {
-    setHover(null);
-    setQuery(value);
-  };
-  const updateOrder = (value: boolean) => {
-    setHover(null);
-    setByMmr(value);
-  };
-  const updateRole = (value: (typeof ROLES)[number]) => {
-    setHover(null);
-    setRole(current => current?.pos === value.pos ? null : value);
-  };
-  const updateMedal = (value: string) => {
-    setHover(null);
-    setMedal(current => current === value ? null : value);
-  };
-
-  const nudge = (dir: 1 | -1) =>
-    rosterRef.current?.scrollBy({ left: dir * rosterRef.current.clientWidth * 0.8, behavior: "smooth" });
-
-  const clearAll = () => { setHover(null); setQuery(""); setRole(null); setMedal(null); };
+  // Back to the first set and no stale hover card whenever the list changes.
+  const resetView = () => { setPage(0); setHover(null); };
+  const changeQuery = (v: string) => { setQuery(v); resetView(); };
+  const changeRole = (r: (typeof ROLES)[number] | null) => { setRole(r); resetView(); };
+  const changeMedal = (m: string | null) => { setMedal(m); resetView(); };
+  const clearAll = () => { setQuery(""); setRole(null); setMedal(null); resetView(); };
   const filtered = !!(query || role || medal);
+
+  // "Shuffled" deals a brand new random order every time it is clicked.
+  const pickShuffled = () => {
+    if (!byMmr) {
+      setPlayers(prev => shuffle(prev));
+      setShuffleTick(t => t + 1);
+    }
+    setByMmr(false);
+    resetView();
+  };
+  const pickMmr = () => { setByMmr(true); resetView(); };
+
+  const showCard = useCallback((p: Player, el: HTMLElement) => {
+    setHover({ player: p, rect: el.getBoundingClientRect() });
+  }, []);
+  const hideCard = useCallback(() => setHover(null), []);
 
   // The roster uses all the sky above the lake. The lake is the bottom ~14.5% of the 16:9 picture.
   const regionBottom = `calc(${footerH}px + max(56.25vw, calc(100vh - ${footerH}px)) * 0.145 + 6px)`;
 
   const fade = `transition-[opacity,visibility] duration-500 ease-out ${scenery ? "opacity-0 invisible" : "opacity-100 visible"}`;
-
-  const showCard = (p: Player, el: HTMLElement) => setHover({ player: p, rect: el.getBoundingClientRect() });
 
   return (
     <>
@@ -1580,6 +1156,9 @@ export default function AllPlayersPage() {
             blend={WATER_BLEND}
           />
 
+          {/* The lake itself is left still: no glints, no glow */}
+          <SunsetGlow />
+
           {!reduceMotion && <SkyClouds />}
           {!reduceMotion && <Waterfall />}
           {!reduceMotion && <TowerLights />}
@@ -1587,10 +1166,10 @@ export default function AllPlayersPage() {
           {/* Thin mist on the waterline */}
           <div
             className="absolute inset-x-0 pointer-events-none"
-            style={{ top: "82%", height: "7%", background: "linear-gradient(transparent, rgba(220,225,235,.16), transparent)", filter: "blur(6px)" }}
+            style={{ top: "82%", height: "7%", background: "linear-gradient(transparent, rgba(235,215,225,.1), transparent)", filter: "blur(6px)" }}
           />
 
-          {!reduceMotion && <Wildlife />}
+          {!reduceMotion && <LakeWildlife />}
         </div>
       </div>
 
@@ -1615,25 +1194,22 @@ export default function AllPlayersPage() {
                 >
                   <span className="bg-clip-text text-transparent bg-linear-to-b from-[#fffdf5] via-[#fde68a] to-[#d99a2b]">Players</span>
                 </h1>
-                <p className="mt-1.5 text-[11px] font-semibold tracking-[0.25em] uppercase text-white/70 [text-shadow:0_2px_10px_#000]" role="status">
-                  {loading ? "Loading…" : `${shown.length} of ${players.length} on the roster`}
-                  {filtered && (
-                    <button type="button" onClick={clearAll} className="ml-3 text-amber-300 underline underline-offset-2 cursor-pointer">
-                      Clear filters
-                    </button>
-                  )}
-                </p>
+                {filtered && (
+                  <button type="button" onClick={clearAll} className="mt-1.5 text-[11px] font-semibold tracking-[0.25em] uppercase text-amber-300 underline underline-offset-2 cursor-pointer [text-shadow:0_2px_10px_#000]">
+                    Clear filters
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
                 <div className="relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-300 pointer-events-none" />
-                  <input value={query} onChange={e => updateQuery(e.target.value)} placeholder="Search players…" aria-label="Search players"
+                  <input value={query} onChange={e => changeQuery(e.target.value)} placeholder="Search players…" aria-label="Search players"
                     className="h-10 w-56 sm:w-72 pl-9 pr-8 rounded-xl text-sm text-white placeholder:text-white/45 bg-black/40 border border-white/15 focus:outline-none focus:border-amber-300" />
                   <AnimatePresence>
                     {query && (
                       <motion.button initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                        onClick={() => updateQuery("")} aria-label="Clear search"
+                        onClick={() => changeQuery("")} aria-label="Clear search"
                         className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/60 cursor-pointer">
                         <X className="w-4 h-4" />
                       </motion.button>
@@ -1642,12 +1218,16 @@ export default function AllPlayersPage() {
                 </div>
 
                 <div className="flex h-10 rounded-xl overflow-hidden border border-white/15 bg-black/40 text-xs font-semibold" role="group" aria-label="Order">
-                  {([["Shuffled", false], ["By MMR", true]] as const).map(([label, value]) => (
-                    <button key={label} type="button" onClick={() => updateOrder(value)} aria-pressed={byMmr === value}
-                      className={`px-3.5 cursor-pointer transition-colors ${byMmr === value ? "bg-amber-300 text-black" : "text-white/80 hover:text-white"}`}>
-                      {label}
-                    </button>
-                  ))}
+                  <button type="button" onClick={pickShuffled} aria-pressed={!byMmr}
+                    title={byMmr ? "Show a random order" : "Click again for a new random order"}
+                    className={`flex items-center gap-1.5 px-3.5 cursor-pointer transition-colors ${!byMmr ? "bg-amber-300 text-black" : "text-white/80 hover:text-white"}`}>
+                    <Shuffle key={shuffleTick} className={`w-3.5 h-3.5 ${shuffleTick ? "trr-spin" : ""}`} aria-hidden />
+                    Shuffled
+                  </button>
+                  <button type="button" onClick={pickMmr} aria-pressed={byMmr}
+                    className={`px-3.5 cursor-pointer transition-colors ${byMmr ? "bg-amber-300 text-black" : "text-white/80 hover:text-white"}`}>
+                    By MMR
+                  </button>
                 </div>
               </div>
             </div>
@@ -1659,90 +1239,40 @@ export default function AllPlayersPage() {
                 {ROLES.map(r => (
                   <FilterChip key={r.label} label={r.label} icon={`/icons/pos_${r.pos}.png`}
                     count={players.filter(p => hasRole(p, r)).length}
-                    active={role?.pos === r.pos} onClick={() => updateRole(r)} />
+                    active={role?.pos === r.pos} onClick={() => changeRole(role?.pos === r.pos ? null : r)} />
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-white/50 mr-1">Rank</span>
                 {MEDALS.map(m => (
-                  <FilterChip key={m} label={m} icon={`/medals/${m === "Immortal" ? m : `${m}_5`}.png`}
+                  <FilterChip key={m} label={m} icon={tierIcon(m)}
                     count={players.filter(p => hasMedal(p, m)).length}
-                    active={medal === m} onClick={() => updateMedal(m)} />
+                    active={medal === m} onClick={() => changeMedal(medal === m ? null : m)} />
                 ))}
               </div>
             </div>
 
-            {/* The roster: nameplates in columns that fill the sky; scroll sideways */}
-            <div className="relative flex-1 min-h-0 group/roster">
-              <button type="button" onClick={() => nudge(-1)} aria-label="Scroll left"
-                className="absolute left-0 top-1/2 -translate-y-1/2 z-10 grid place-items-center w-9 h-9 rounded-full bg-black/70 border border-amber-300/40 text-amber-200 opacity-0 group-hover/roster:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer">
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button type="button" onClick={() => nudge(1)} aria-label="Scroll right"
-                className="absolute right-0 top-1/2 -translate-y-1/2 z-10 grid place-items-center w-9 h-9 rounded-full bg-black/70 border border-amber-300/40 text-amber-200 opacity-0 group-hover/roster:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer">
-                <ChevronRight className="w-5 h-5" />
-              </button>
-
-              <div
-                ref={rosterRef}
-                className="trr-hscroll absolute inset-0 overflow-x-auto overflow-y-hidden"
-                style={{
-                  maskImage: "linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 48px), transparent)",
-                  WebkitMaskImage: "linear-gradient(to right, transparent, #000 20px, #000 calc(100% - 48px), transparent)",
-                }}
-                onScroll={() => setHover(null)}
-                onPointerLeave={() => setHover(null)}
-              >
+            {/* Roster: an even grid, one set at a time, with no pager. Columns stretch equally, so
+                nothing is cut off. Every few seconds the old cards turn back over to show the TRR card
+                back, then the next set turns face-up in random order. */}
+            <div className="flex-1 min-h-0 flex flex-col">
+              <div ref={gridRef} className="flex-1 min-h-0 overflow-hidden">
                 {!loading && !shown.length ? (
-                  <p className="h-full flex items-center justify-center text-sm text-white/70">No players found</p>
-                ) : (
-                  <ul
-                    className="w-max px-1"
-                    style={{
-                      display: "grid",
-                      gridAutoFlow: "column",
-                      gridTemplateRows: `repeat(${rows}, ${ROW_H}px)`,
-                      gridAutoColumns: `min(${COL_W}px, 82vw)`,
-                      gap: `${ROW_GAP}px 10px`,
-                    }}
-                  >
-                    {loading
-                      ? Array.from({ length: rows * 6 }, (_, i) => (
-                        <li key={i} className="rounded-xl bg-amber-300/10 animate-pulse" />
-                      ))
-                      : shown.map((p, i) => (
-                        <li key={p.id}>
-                          <Link to={`/players/${p.id}`}
-                            onPointerEnter={e => { if (e.pointerType === "mouse") showCard(p, e.currentTarget); }}
-                            onPointerLeave={() => setHover(null)}
-                            onFocus={e => showCard(p, e.currentTarget)}
-                            onBlur={() => setHover(null)}
-                            className="group relative flex items-center gap-2.5 h-full pl-2.5 pr-2.5 rounded-xl border border-white/10 bg-[#0a1018]/55 hover:bg-[#1a1308]/75 hover:border-amber-300/55 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-                          >
-                            <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-amber-300 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" />
-                            {byMmr && (
-                              <span className={`w-6 text-center text-[12px] font-black tabular-nums ${
-                                i === 0 ? "text-amber-300" : i === 1 ? "text-slate-300" : i === 2 ? "text-orange-400" : "text-white/40"
-                              }`}>{i + 1}</span>
-                            )}
-                            <span className="relative w-8 h-8 rounded-full overflow-hidden shrink-0 ring-1 ring-white/20 group-hover:ring-amber-300/70 transition-shadow">
-                              <Portrait player={p} textClass="text-[11px]" />
-                            </span>
-                            <span className="flex-1 min-w-0">
-                              <span className="block truncate text-[13px] font-bold leading-tight text-white group-hover:text-amber-100">{p.nickname}</span>
-                              <span className="block truncate text-[10.5px] leading-tight text-white/55">
-                                {p.currentMedalLabel || "Unranked"}
-                                {!!p.currentMMR && <span className="text-amber-200/80 tabular-nums"> · {p.currentMMR}</span>}
-                              </span>
-                            </span>
-                            {p.currentMedalId && (
-                              <img src={`/medals/${p.currentMedalId}.png`} alt="" className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_1px_3px_#000]"
-                                onError={e => { e.currentTarget.style.display = "none"; }} />
-                            )}
-                          </Link>
-                        </li>
-                      ))}
-                  </ul>
+                    <p key="empty" className="h-full flex items-center justify-center text-sm text-white/70">No players found</p>
+                  ) : (
+                    <ul
+                      key={`${cur}-${shuffleTick}-${byMmr}-${query}-${role?.pos}-${medal}-${loading}`}
+                      className="grid justify-center content-center h-full"
+                      style={{ gridTemplateColumns: `repeat(${cols}, ${cell}px)`, gridAutoRows: `${cell + CARD_FOOT}px`, gap: GAP }}
+                    >
+                      {loading
+                        ? Array.from({ length: pageSize }, (_, i) => (
+                          <li key={i} className="rounded-2xl bg-amber-300/10 animate-pulse" style={{ width: cell, height: cell + CARD_FOOT }} />
+                        ))
+                        : items.map((p, i) => (
+                          <PlayerCard key={p.id} p={p} rank={byMmr ? cur * pageSize + i + 1 : 0} size={cell} leaving={leaving} onShow={showCard} onHide={hideCard} />
+                        ))}
+                    </ul>
                 )}
               </div>
             </div>
